@@ -5,6 +5,7 @@ import 'package:maintenance/Store/store_order_model.dart';
 import 'package:maintenance/Store/store_order_service.dart';
 import 'package:maintenance/Store/order_details_screen.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class MyOrdersScreen extends StatefulWidget {
   final String customerId;
@@ -26,7 +27,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
     final orderService = StoreOrderService();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('طلباتي'), centerTitle: true),
+      appBar: AppBar(title:  Text(tr('طلباتي')), centerTitle: true),
       body: StreamBuilder<List<StoreOrderModel>>(
         stream: orderService.getCustomerOrders(
           widget.groupId,
@@ -44,7 +45,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                 children: [
                   const Icon(Icons.error_outline, size: 64, color: Colors.red),
                   const SizedBox(height: 16),
-                  Text('حدث خطأ: ${snapshot.error}'),
+                  Text(trParams('حدث خطأ: {p1}', {'p1': snapshot.error})),
                 ],
               ),
             );
@@ -78,7 +79,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
           Icon(Icons.shopping_bag_outlined, size: 100, color: Colors.grey[300]),
           const SizedBox(height: 16),
           Text(
-            'لا توجد طلبات حالياً',
+            tr('لا توجد طلبات حالياً'),
             style: TextStyle(
               fontSize: 18,
               color: Colors.grey[600],
@@ -87,7 +88,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'ابدأ التسوق واطلب الآن!',
+            tr('ابدأ التسوق واطلب الآن!'),
             style: TextStyle(fontSize: 14, color: Colors.grey[500]),
           ),
           const SizedBox(height: 24),
@@ -97,7 +98,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
               Navigator.pop(context);
             },
             icon: const Icon(Icons.store),
-            label: const Text('تصفح المتجر'),
+            label:  Text(tr('تصفح المتجر')),
             style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
             ),
@@ -200,7 +201,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                         Text(
                           order.items.isNotEmpty
                               ? order.items.first.name
-                              : 'لا توجد عناصر',
+                              : tr('لا توجد عناصر'),
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
@@ -210,7 +211,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                         ),
                         if (order.items.length > 1)
                           Text(
-                            'و ${order.items.length - 1} منتجات أخرى',
+                            trParams('و {p1} منتجات أخرى', {'p1': order.items.length - 1}),
                             style: TextStyle(
                               color: Colors.grey[600],
                               fontSize: 12,
@@ -231,11 +232,11 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'الإجمالي',
+                        tr('الإجمالي'),
                         style: TextStyle(color: Colors.grey[600], fontSize: 12),
                       ),
                       Text(
-                        '${order.total.toStringAsFixed(2)} ج.م',
+                        trParams('{p1} ج.م', {'p1': order.total.toStringAsFixed(2)}),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
@@ -260,7 +261,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           );
                         },
                         icon: const Icon(Icons.visibility, size: 18),
-                        label: const Text('التفاصيل'),
+                        label:  Text(tr('التفاصيل')),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -274,7 +275,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                         ElevatedButton.icon(
                           onPressed: () => _showCancelDialog(context, order),
                           icon: const Icon(Icons.cancel, size: 18),
-                          label: const Text('إلغاء'),
+                          label:  Text(tr('إلغاء')),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.red,
                             foregroundColor: Colors.white,
@@ -312,7 +313,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
               children: [
                 const Icon(Icons.cancel, color: Colors.red),
                 const SizedBox(width: 8),
-                const Text('إلغاء الطلب'),
+                 Text(tr('إلغاء الطلب')),
               ],
             ),
             content: Column(
@@ -320,15 +321,15 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'هل تريد إلغاء الطلب ${order.orderNumber}؟',
+                  trParams('هل تريد إلغاء الطلب {p1}؟', {'p1': order.orderNumber}),
                   style: const TextStyle(fontSize: 15),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: reasonController,
-                  decoration: const InputDecoration(
-                    labelText: 'سبب الإلغاء (اختياري)',
-                    hintText: 'مثال: غيرت رأيي',
+                  decoration:  InputDecoration(
+                    labelText: tr('سبب الإلغاء (اختياري)'),
+                    hintText: tr('مثال: غيرت رأيي'),
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.edit_note),
                   ),
@@ -348,7 +349,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'يمكن الإلغاء فقط للطلبات قيد الانتظار',
+                          tr('يمكن الإلغاء فقط للطلبات قيد الانتظار'),
                           style: TextStyle(
                             color: Colors.amber[900],
                             fontSize: 12,
@@ -363,7 +364,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             actions: [
               TextButton(
                 onPressed: isLoading ? null : () => Navigator.pop(context),
-                child: const Text('تراجع'),
+                child:  Text(tr('تراجع')),
               ),
               ElevatedButton.icon(
                 onPressed: isLoading
@@ -376,7 +377,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                             order.id,
                             OrderStatus.cancelled,
                             note: reasonController.text.isNotEmpty
-                                ? 'إلغاء من العميل: ${reasonController.text}'
+                                ? trParams('إلغاء من العميل: {p1}', {'p1': reasonController.text})
                                 : 'تم الإلغاء بواسطة العميل',
                             order: order,
                           );
@@ -386,8 +387,8 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           if (context.mounted) {
                             Navigator.pop(context);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('تم إلغاء الطلب بنجاح'),
+                               SnackBar(
+                                content: Text(tr('تم إلغاء الطلب بنجاح')),
                                 backgroundColor: Colors.green,
                               ),
                             );
@@ -397,7 +398,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('خطأ: $e'),
+                                content: Text(trParams('خطأ: {p1}', {'p1': e})),
                                 backgroundColor: Colors.red,
                               ),
                             );
@@ -414,7 +415,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                         ),
                       )
                     : const Icon(Icons.cancel),
-                label: const Text('تأكيد الإلغاء'),
+                label:  Text(tr('تأكيد الإلغاء')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,

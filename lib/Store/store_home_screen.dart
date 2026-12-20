@@ -13,6 +13,7 @@ import 'package:maintenance/imageControl/platform_image.dart';
 import 'package:maintenance/signIn.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// ═══════════════════════════════════════════════════════════════════════════
 /// 🏪 DYNAMIC STORE HOME SCREEN
@@ -106,7 +107,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
       )
       .toColor();
 
-  String get storeName => _store?.name ?? 'متجر';
+  String get storeName => _store?.name ?? tr('متجر');
   String? get storeDescription => _store?.description;
   String? get phone => _store?.phone;
   String? get phoneCode => _store?.phoneCode;
@@ -127,7 +128,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
   Future<void> _copyLinkToClipboard() async {
     await Clipboard.setData(ClipboardData(text: _generateStoreLink()));
     if (!mounted) return;
-    _showSnackBar('✓ تم نسخ رابط المتجر', isSuccess: true);
+    _showSnackBar(tr('✓ تم نسخ رابط المتجر'), isSuccess: true);
   }
 
   Future<void> _shareStoreLink() async {
@@ -154,7 +155,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
 
   void _goToMyOrders() {
     if (FirebaseAuth.instance.currentUser == null) {
-      _showSnackBar('⚠ يجب تسجيل الدخول أولاً لعرض طلباتك');
+      _showSnackBar(tr('⚠ يجب تسجيل الدخول أولاً لعرض طلباتك'));
       return;
     }
     context.push(
@@ -200,7 +201,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
 
     if (_store == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('خطأ')),
+        appBar: AppBar(title:  Text(tr('خطأ'))),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -209,8 +210,8 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
               children: [
                 const Icon(Icons.error_outline, size: 70, color: Colors.red),
                 const SizedBox(height: 16),
-                const Text(
-                  'تعذر تحميل بيانات المتجر',
+                 Text(
+                  tr('تعذر تحميل بيانات المتجر'),
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 10),
@@ -222,7 +223,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                 const SizedBox(height: 10),
                 ElevatedButton(
                   onPressed: _loadStoreData,
-                  child: const Text('إعادة المحاولة'),
+                  child:  Text(tr('إعادة المحاولة')),
                 ),
               ],
             ),
@@ -252,7 +253,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                 Icons.shopping_bag_outlined,
                 color: Colors.white,
               ),
-              label: const Text('السلة', style: TextStyle(color: Colors.white)),
+              label:  Text(tr('السلة'), style: TextStyle(color: Colors.white)),
             )
           : null,
     );
@@ -363,18 +364,18 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
         if (!widget.isPreview && !isMobile)
           _buildAppBarAction(
             icon: Icons.receipt_long_outlined,
-            tooltip: 'طلباتي',
+            tooltip: tr('طلباتي'),
             onTap: _goToMyOrders,
           ),
         _buildAppBarAction(
           icon: Icons.share_outlined,
-          tooltip: 'مشاركة المتجر',
+          tooltip: tr('مشاركة المتجر'),
           onTap: () => _showShareBottomSheet(),
         ),
         if (!widget.isPreview && !isMobile)
           _buildAppBarAction(
             icon: Icons.shopping_cart_outlined,
-            tooltip: 'السلة',
+            tooltip: tr('السلة'),
             onTap: _openCart,
           ),
         const SizedBox(width: 8),
@@ -469,7 +470,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                activityType ?? 'متجر عام',
+                                activityType ?? tr('متجر عام'),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
@@ -510,10 +511,10 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                       if (whatsapp != null && whatsapp!.isNotEmpty)
                         _buildContactChip(
                           icon: Icons.chat_bubble_outline,
-                          label: 'واتساب',
+                          label: tr('واتساب'),
                           onTap: () {
                             final String message =
-                                'اهلا $storeName اريد الاستفسار عن منتج';
+                                trParams('اهلا {p1} اريد الاستفسار عن منتج', {'p1': storeName});
 
                             _launchUrl(
                               'https://wa.me/${whatsapp ?? ''}?text=${Uri.encodeComponent(message)}',
@@ -528,7 +529,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                         ),
                       _buildContactChip(
                         icon: Icons.local_shipping_outlined,
-                        label: 'شحن: ${shippingFee.toStringAsFixed(0)}',
+                        label: trParams('شحن: {p1}', {'p1': shippingFee.toStringAsFixed(0)}),
                         onTap: null,
                       ),
                     ],
@@ -590,7 +591,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           onChanged: (value) => setState(() => _searchQuery = value),
           textDirection: TextDirection.rtl,
           decoration: InputDecoration(
-            hintText: 'ابحث في منتجات $storeName...',
+            hintText: trParams('ابحث في منتجات {p1}...', {'p1': storeName}),
             hintTextDirection: TextDirection.rtl,
             hintStyle: TextStyle(color: Colors.grey.shade500),
             prefixIcon: Icon(Icons.search, color: Colors.grey.shade500),
@@ -641,7 +642,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           Expanded(
             child: _buildQuickActionButton(
               icon: Icons.shopping_bag_outlined,
-              label: 'السلة',
+              label: tr('السلة'),
               onTap: _openCart,
             ),
           ),
@@ -649,7 +650,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           Expanded(
             child: _buildQuickActionButton(
               icon: Icons.receipt_long_outlined,
-              label: 'طلباتي',
+              label: tr('طلباتي'),
               onTap: _goToMyOrders,
             ),
           ),
@@ -657,7 +658,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           Expanded(
             child: _buildQuickActionButton(
               icon: Icons.share_outlined,
-              label: 'مشاركة',
+              label: tr('مشاركة'),
               onTap: _shareStoreLink,
             ),
           ),
@@ -846,7 +847,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                               top: Radius.circular(16),
                             ),
                           ),
-                          child: const Center(
+                          child:  Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -857,7 +858,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                                 ),
                                 SizedBox(height: 8),
                                 Text(
-                                  'غير متوفر',
+                                  tr('غير متوفر'),
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.bold,
@@ -1018,7 +1019,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'مشاركة "$storeName"',
+              trParams('مشاركة "{p1}"', {'p1': storeName}),
               style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -1027,7 +1028,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'شارك المتجر مع عملائك وأصدقائك',
+              tr('شارك المتجر مع عملائك وأصدقائك'),
               style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             ),
             const SizedBox(height: 24),
@@ -1071,8 +1072,8 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
                   _shareStoreLink();
                 },
                 icon: const Icon(Icons.share),
-                label: const Text(
-                  'مشاركة اللينك',
+                label:  Text(
+                  tr('مشاركة اللينك'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -1092,7 +1093,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
               child: TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(
-                  'إلغاء',
+                  tr('إلغاء'),
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
                 ),
               ),
@@ -1195,8 +1196,8 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           const SizedBox(height: 20),
           Text(
             _searchQuery.isNotEmpty
-                ? 'لا توجد نتائج لـ "$_searchQuery"'
-                : 'لا توجد منتجات متاحة',
+                ? trParams('لا توجد نتائج لـ "{p1}"', {'p1': _searchQuery})
+                : tr('لا توجد منتجات متاحة'),
             style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -1206,8 +1207,8 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
           const SizedBox(height: 8),
           Text(
             _searchQuery.isNotEmpty
-                ? 'جرب البحث بكلمات مختلفة'
-                : 'سيتم عرض المنتجات هنا بمجرد إضافتها',
+                ? tr('جرب البحث بكلمات مختلفة')
+                : tr('سيتم عرض المنتجات هنا بمجرد إضافتها'),
             style: TextStyle(color: Colors.grey.shade600),
             textAlign: TextAlign.center,
           ),
@@ -1267,7 +1268,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('✓ تمت إضافة "${product.name}" إلى السلة'),
+        content: Text(trParams('✓ تمت إضافة "{p1}" إلى السلة', {'p1': product.name})),
         duration: const Duration(seconds: 2),
         backgroundColor: Colors.green.shade700,
         behavior: SnackBarBehavior.floating,

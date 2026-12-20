@@ -8,6 +8,7 @@ import 'package:maintenance/invoicePage.dart';
 import 'package:maintenance/myInvoices.dart';
 import 'package:maintenance/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class OrderDetailsScreen extends StatefulWidget {
   final StoreOrderModel order;
@@ -27,7 +28,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('طلب ${widget.order.orderNumber}')),
+      appBar: AppBar(title: Text(trParams('طلب {p1}', {'p1': widget.order.orderNumber}))),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -37,23 +38,23 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             const SizedBox(height: 20),
             _buildStatusTimeline(),
             const SizedBox(height: 20),
-            _buildSectionTitle('معلومات العميل'),
+            _buildSectionTitle(tr('معلومات العميل')),
             _buildCustomerInfo(),
             const SizedBox(height: 20),
-            _buildSectionTitle('عنوان التوصيل'),
+            _buildSectionTitle(tr('عنوان التوصيل')),
             _buildShippingAddress(),
             const SizedBox(height: 20),
-            _buildSectionTitle('عناصر الطلب'),
+            _buildSectionTitle(tr('عناصر الطلب')),
             _buildOrderItems(),
             const SizedBox(height: 20),
-            _buildSectionTitle('ملخص الطلب'),
+            _buildSectionTitle(tr('ملخص الطلب')),
             _buildOrderSummary(),
             const SizedBox(height: 20),
-            _buildSectionTitle('سجل التحديثات'),
+            _buildSectionTitle(tr('سجل التحديثات')),
             _buildStatusHistory(),
             const SizedBox(height: 20),
             if (widget.order.notes != null) ...[
-              _buildSectionTitle('ملاحظات'),
+              _buildSectionTitle(tr('ملاحظات')),
               _buildNotes(),
               const SizedBox(height: 20),
             ],
@@ -87,7 +88,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'تاريخ الطلب: ${_formatDate(widget.order.createdAt)}',
+                      trParams('تاريخ الطلب: {p1}', {'p1': _formatDate(widget.order.createdAt)}),
                       style: TextStyle(color: Colors.grey[600], fontSize: 13),
                     ),
                   ],
@@ -110,7 +111,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     widget.order.status != OrderStatus.cancelled)
                   ElevatedButton.icon(
                     icon: const Icon(Icons.receipt_long),
-                    label: const Text('إنشاء فاتورة بيع على الطلب'),
+                    label:  Text(tr('إنشاء فاتورة بيع على الطلب')),
                     onPressed: () async {
                       print(
                         'فتح صفحة إنشاء الفاتورة لطلب: ${widget.order.customerInfo.name} - ${widget.order.orderNumber}',
@@ -152,7 +153,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     widget.order.linkedInvoiceId != null)
                   ElevatedButton.icon(
                     icon: const Icon(Icons.receipt_long),
-                    label: const Text('الفاتورة المرتبطة'),
+                    label:  Text(tr('الفاتورة المرتبطة')),
                     onPressed: () async {
                       final InvoiceService invoiceService = InvoiceService();
                       final invoice = await invoiceService.getInvoice(
@@ -198,8 +199,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'حالة الطلب',
+             Text(
+              tr('حالة الطلب'),
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             const SizedBox(height: 16),
@@ -222,7 +223,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isCancelled ? 'تم إلغاء الطلب' : 'تم استرداد المبلغ',
+                      isCancelled ? tr('تم إلغاء الطلب') : tr('تم استرداد المبلغ'),
                       style: TextStyle(
                         color: isCancelled ? Colors.red[800] : Colors.grey[800],
                         fontWeight: FontWeight.bold,
@@ -299,20 +300,20 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           children: [
             _buildInfoRow(
               Icons.person,
-              'الاسم',
+              tr('الاسم'),
               widget.order.customerInfo.name,
             ),
             const Divider(),
             _buildPhoneRow(
               Icons.phone,
-              'الهاتف',
+              tr('الهاتف'),
               widget.order.customerInfo.phone,
             ),
             if (widget.order.customerInfo.email != null) ...[
               const Divider(),
               _buildInfoRow(
                 Icons.email,
-                'البريد',
+                tr('البريد'),
                 widget.order.customerInfo.email!,
               ),
             ],
@@ -320,7 +321,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               const Divider(),
               _buildWhatsAppRow(
                 Icons.message,
-                'واتساب',
+                tr('واتساب'),
                 widget.order.customerInfo.whatsapp!,
               ),
             ],
@@ -361,7 +362,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'علامة مميزة: ${widget.order.shippingAddress.landmark}',
+                    trParams('علامة مميزة: {p1}', {'p1': widget.order.shippingAddress.landmark}),
                     style: TextStyle(color: Colors.grey[700], fontSize: 13),
                   ),
                 ],
@@ -598,19 +599,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            _buildSummaryRow('المجموع الفرعي', widget.order.subtotal),
+            _buildSummaryRow(tr('المجموع الفرعي'), widget.order.subtotal),
             if (widget.order.shippingFee > 0)
-              _buildSummaryRow('مصاريف الشحن', widget.order.shippingFee),
+              _buildSummaryRow(tr('مصاريف الشحن'), widget.order.shippingFee),
             if (widget.order.discount != null &&
                 widget.order.discount! > 0) ...[
               _buildSummaryRow(
-                'الخصم ${widget.order.couponCode != null ? "(${widget.order.couponCode})" : ""}',
+                '${tr('الخصم')} ${widget.order.couponCode != null ? "(${widget.order.couponCode})" : ""}',
                 -widget.order.discount!,
                 isDiscount: true,
               ),
             ],
             const Divider(thickness: 1),
-            _buildSummaryRow('الإجمالي', widget.order.total, isTotal: true),
+            _buildSummaryRow(tr('الإجمالي'), widget.order.total, isTotal: true),
           ],
         ),
       ),
@@ -620,10 +621,10 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   // ─── سجل التحديثات ───
   Widget _buildStatusHistory() {
     if (widget.order.statusHistory.isEmpty) {
-      return const Card(
+      return  Card(
         child: Padding(
           padding: EdgeInsets.all(16),
-          child: Text('لا يوجد سجل تحديثات'),
+          child: Text(tr('لا يوجد سجل تحديثات')),
         ),
       );
     }
@@ -661,7 +662,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             ),
             trailing: update.updatedBy != null
                 ? Tooltip(
-                    message: 'تم التحديث بواسطة: ${update.updatedBy}',
+                    message: trParams('تم التحديث بواسطة: {p1}', {'p1': update.updatedBy}),
                     child: const Icon(Icons.person_outline, size: 18),
                   )
                 : null,
@@ -700,16 +701,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       buttons.add(
         _buildActionButton(
           context,
-          'تأكيد الطلب',
+          tr('تأكيد الطلب'),
           Icons.check_circle,
           Colors.blue,
-          () => _updateStatus(context, OrderStatus.confirmed, 'تم تأكيد الطلب'),
+          () => _updateStatus(context, OrderStatus.confirmed, tr('تم تأكيد الطلب')),
         ),
       );
       buttons.add(
         _buildActionButton(
           context,
-          'إلغاء الطلب',
+          tr('إلغاء الطلب'),
           Icons.cancel,
           Colors.red,
           () => _showCancelDialog(context),
@@ -719,30 +720,30 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       buttons.add(
         _buildActionButton(
           context,
-          'بدء التجهيز',
+          tr('بدء التجهيز'),
           Icons.inventory,
           Colors.purple,
-          () => _updateStatus(context, OrderStatus.processing, 'جاري التجهيز'),
+          () => _updateStatus(context, OrderStatus.processing, tr('جاري التجهيز')),
         ),
       );
     } else if (widget.order.status == OrderStatus.processing) {
       buttons.add(
         _buildActionButton(
           context,
-          'تم الشحن',
+          tr('تم الشحن'),
           Icons.local_shipping,
           Colors.indigo,
-          () => _updateStatus(context, OrderStatus.shipped, 'تم الشحن'),
+          () => _updateStatus(context, OrderStatus.shipped, tr('تم الشحن')),
         ),
       );
     } else if (widget.order.status == OrderStatus.shipped) {
       buttons.add(
         _buildActionButton(
           context,
-          'تم التوصيل',
+          tr('تم التوصيل'),
           Icons.done_all,
           Colors.green,
-          () => _updateStatus(context, OrderStatus.delivered, 'تم التوصيل'),
+          () => _updateStatus(context, OrderStatus.delivered, tr('تم التوصيل')),
         ),
       );
     }
@@ -752,8 +753,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'إجراءات',
+         Text(
+          tr('إجراءات'),
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         const SizedBox(height: 12),
@@ -917,8 +918,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Future<void> _openWhatsApp(String phoneNumber) async {
     String cleanNumber = phoneNumber.replaceAll(RegExp(r'[^\d+]'), '');
     final String message =
-        'أهلاً ${widget.order.customerInfo.name} أود التواصل معك بخصوص طلبك رقم${widget.order.orderNumber}.\n'
-        'شكراً لك!';
+        trParams('أهلاً {p1} أود التواصل معك بخصوص طلبك رقم{p2}.\nشكراً لك!', {'p1': widget.order.customerInfo.name, 'p2': widget.order.orderNumber});
 
     final Uri launchUri = Uri.parse(
       'https://wa.me/$cleanNumber?text=${Uri.encodeComponent(message)}',
@@ -987,19 +987,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   String _getStatusLabel(OrderStatus status) {
     switch (status) {
       case OrderStatus.pending:
-        return 'قيد الانتظار';
+        return tr('قيد الانتظار');
       case OrderStatus.confirmed:
-        return 'تم التأكيد';
+        return tr('تم التأكيد');
       case OrderStatus.processing:
-        return 'قيد التجهيز';
+        return tr('قيد التجهيز');
       case OrderStatus.shipped:
-        return 'تم الشحن';
+        return tr('تم الشحن');
       case OrderStatus.delivered:
-        return 'تم التوصيل';
+        return tr('تم التوصيل');
       case OrderStatus.cancelled:
-        return 'ملغي';
+        return tr('ملغي');
       case OrderStatus.refunded:
-        return 'مسترد';
+        return tr('مسترد');
     }
   }
 
@@ -1044,26 +1044,26 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   String _getPaymentMethodText(PaymentMethod method) {
     switch (method) {
       case PaymentMethod.cashOnDelivery:
-        return 'الدفع عند الاستلام';
+        return tr('الدفع عند الاستلام');
       case PaymentMethod.bankTransfer:
-        return 'تحويل بنكي';
+        return tr('تحويل بنكي');
       case PaymentMethod.fawry:
-        return 'فوري';
+        return tr('فوري');
       case PaymentMethod.card:
-        return 'بطاقة ائتمان';
+        return tr('بطاقة ائتمان');
     }
   }
 
   String _getPaymentStatusText(PaymentStatus status) {
     switch (status) {
       case PaymentStatus.pending:
-        return 'معلق';
+        return tr('معلق');
       case PaymentStatus.paid:
-        return 'تم الدفع';
+        return tr('تم الدفع');
       case PaymentStatus.failed:
-        return 'فشل';
+        return tr('فشل');
       case PaymentStatus.refunded:
-        return 'مسترد';
+        return tr('مسترد');
     }
   }
 
@@ -1088,16 +1088,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('تأكيد الإجراء'),
-        content: Text('هل تريد ${_getStatusLabel(newStatus)}؟'),
+        title:  Text(tr('تأكيد الإجراء')),
+        content: Text(trParams('هل تريد {p1}؟', {'p1': _getStatusLabel(newStatus)})),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('تأكيد'),
+            child:  Text(tr('تأكيد')),
           ),
         ],
       ),
@@ -1115,7 +1115,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         );
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تم تحديث الحالة بنجاح')),
+             SnackBar(content: Text(tr('تم تحديث الحالة بنجاح'))),
           );
           Navigator.pop(context);
         }
@@ -1123,7 +1123,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         if (context.mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+          ).showSnackBar(SnackBar(content: Text(trParams('خطأ: {p1}', {'p1': e}))));
         }
       }
     }
@@ -1135,16 +1135,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('إلغاء الطلب'),
+        title:  Text(tr('إلغاء الطلب')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('هل تريد إلغاء هذا الطلب؟'),
+             Text(tr('هل تريد إلغاء هذا الطلب؟')),
             const SizedBox(height: 16),
             TextField(
               controller: reasonController,
-              decoration: const InputDecoration(
-                labelText: 'سبب الإلغاء (اختياري)',
+              decoration:  InputDecoration(
+                labelText: tr('سبب الإلغاء (اختياري)'),
                 border: OutlineInputBorder(),
               ),
               maxLines: 2,
@@ -1154,13 +1154,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('تراجع'),
+            child:  Text(tr('تراجع')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text(
-              'إلغاء الطلب',
+            child:  Text(
+              tr('إلغاء الطلب'),
               style: TextStyle(color: Colors.white),
             ),
           ),
@@ -1173,8 +1173,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         context,
         OrderStatus.cancelled,
         reasonController.text.isNotEmpty
-            ? 'تم الإلغاء: ${reasonController.text}'
-            : 'تم إلغاء الطلب',
+            ? trParams('تم الإلغاء: {p1}', {'p1': reasonController.text})
+            : tr('تم إلغاء الطلب'),
       );
     }
   }

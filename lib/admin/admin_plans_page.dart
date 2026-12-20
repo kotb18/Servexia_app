@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:maintenance/Subscruption/plan_model.dart';
 import 'package:maintenance/Subscruption/plan_service.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// اقتراحات اختيارية فقط؛ يمكن كتابة أي معرّف آخر يدويًا.
 const List<String> kSuggestedProductIds = <String>[
@@ -32,8 +33,8 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
       child: Scaffold(
         backgroundColor: _background,
         appBar: AppBar(
-          title: const Text(
-            'إدارة الباقات',
+          title:  Text(
+            tr('إدارة الباقات'),
             style: TextStyle(fontWeight: FontWeight.w900),
           ),
           centerTitle: true,
@@ -42,7 +43,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
           elevation: 0,
           actions: [
             IconButton(
-              tooltip: 'تهيئة الباقات الافتراضية',
+              tooltip: tr('تهيئة الباقات الافتراضية'),
               onPressed: () => _seedPlans(context),
               icon: const Icon(Icons.cloud_upload_outlined),
             ),
@@ -56,7 +57,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return _centerMessage(
-                      'حدث خطأ أثناء تحميل الباقات.\n${snapshot.error}',
+                      '${tr('حدث خطأ أثناء تحميل الباقات.\n')} ${snapshot.error}',
                       icon: Icons.cloud_off_rounded,
                     );
                   }
@@ -68,7 +69,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                     ..sort((a, b) => a.order.compareTo(b.order));
                   if (plans.isEmpty) {
                     return _centerMessage(
-                      'لا توجد باقات بعد.\nأضف باقة جديدة أو هيّئ الباقات الافتراضية.',
+                      tr('لا توجد باقات بعد.\nأضف باقة جديدة أو هيّئ الباقات الافتراضية.'),
                       icon: Icons.inventory_2_outlined,
                     );
                   }
@@ -76,7 +77,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
                     children: [
-                      _sectionTitle('الباقات المسجلة', '${plans.length} باقات'),
+                      _sectionTitle(tr('الباقات المسجلة'), '${plans.length} ${tr('باقات')}'),
                       const SizedBox(height: 12),
                       ...plans.map((plan) => _planCard(context, plan)),
                     ],
@@ -91,8 +92,8 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
           foregroundColor: Colors.white,
           onPressed: () => _showEditDialog(context, null),
           icon: const Icon(Icons.add_rounded),
-          label: const Text(
-            'إضافة باقة',
+          label:  Text(
+            tr('إضافة باقة'),
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
@@ -141,10 +142,10 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
     try {
       await _service.seedDefaultPlans();
       if (!context.mounted) return;
-      _showMessage(context, 'تمت تهيئة الباقات بنجاح.');
+      _showMessage(context, tr('تمت تهيئة الباقات بنجاح.'));
     } catch (error) {
       if (!context.mounted) return;
-      _showMessage(context, 'تعذر تهيئة الباقات: $error', isError: true);
+      _showMessage(context, trParams('تعذر تهيئة الباقات: {p1}', {'p1': error}), isError: true);
     }
   }
 
@@ -200,7 +201,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'ترتيب العرض: ${plan.order}',
+                        trParams('ترتيب العرض: {p1}', {'p1': plan.order}),
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.grey.shade600,
@@ -217,7 +218,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                       onChanged: (_) => _togglePlan(context, plan),
                     ),
                     Text(
-                      plan.isActive ? 'نشطة' : 'متوقفة',
+                      plan.isActive ? tr('نشطة') : tr('متوقفة'),
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
@@ -231,9 +232,9 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
               ],
             ),
             const SizedBox(height: 13),
-            _productLine('معرّف المنتج الشهري', plan.monthlyProductId),
+            _productLine(tr('معرّف المنتج الشهري'), plan.monthlyProductId),
             const SizedBox(height: 7),
-            _productLine('معرّف المنتج السنوي', plan.yearlyProductId),
+            _productLine(tr('معرّف المنتج السنوي'), plan.yearlyProductId),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 13),
               child: Divider(height: 1),
@@ -242,12 +243,12 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _limitChip('المجموعات', plan.maxGroups),
-                _limitChip('متجر المنتجات', plan.maxProductsStore),
-                _limitChip('المخزون', plan.maxInventoryItems),
-                _limitChip('الفواتير/شهر', plan.maxInvoicesPerMonth),
-                _limitChip('الأصول', plan.maxAssets),
-                _limitChip('الأعضاء', plan.maxMembers),
+                _limitChip(tr('المجموعات'), plan.maxGroups),
+                _limitChip(tr('متجر المنتجات'), plan.maxProductsStore),
+                _limitChip(tr('المخزون'), plan.maxInventoryItems),
+                _limitChip(tr('الفواتير/شهر'), plan.maxInvoicesPerMonth),
+                _limitChip(tr('الأصول'), plan.maxAssets),
+                _limitChip(tr('الأعضاء'), plan.maxMembers),
               ],
             ),
             const SizedBox(height: 14),
@@ -257,7 +258,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                   child: OutlinedButton.icon(
                     onPressed: () => _showEditDialog(context, plan),
                     icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: const Text('تعديل بيانات الباقة'),
+                    label:  Text(tr('تعديل بيانات الباقة')),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _primary,
                       side: BorderSide(color: _primary.withOpacity(.35)),
@@ -269,7 +270,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
-                  tooltip: 'حذف الباقة',
+                  tooltip: tr('حذف الباقة'),
                   onPressed: () => _confirmDelete(context, plan),
                   style: IconButton.styleFrom(
                     foregroundColor: Colors.red.shade700,
@@ -302,7 +303,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
         ),
         Expanded(
           child: Text(
-            value.trim().isEmpty ? 'غير محدد' : value,
+            value.trim().isEmpty ? tr('غير محدد') : value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
@@ -331,7 +332,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
       await _service.toggleActive(plan);
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'تعذر تغيير الحالة: $error', isError: true);
+        _showMessage(context, trParams('تعذر تغيير الحالة: {p1}', {'p1': error}), isError: true);
       }
     }
   }
@@ -340,19 +341,19 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('حذف باقة ${plan.name}؟'),
-        content: const Text(
-          'سيؤدي ذلك إلى حذف إعدادات الباقة من قاعدة البيانات.',
+        title: Text(trParams('حذف باقة {p1}؟', {'p1': plan.name})),
+        content:  Text(
+          tr('سيؤدي ذلك إلى حذف إعدادات الباقة من قاعدة البيانات.'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           FilledButton.tonal(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: FilledButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('حذف'),
+            child:  Text(tr('حذف')),
           ),
         ],
       ),
@@ -360,10 +361,10 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
     if (confirmed != true) return;
     try {
       await _service.deletePlan(plan.id);
-      if (context.mounted) _showMessage(context, 'تم حذف الباقة.');
+      if (context.mounted) _showMessage(context, tr('تم حذف الباقة.'));
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'تعذر حذف الباقة: $error', isError: true);
+        _showMessage(context, trParams('تعذر حذف الباقة: {p1}', {'p1': error}), isError: true);
       }
     }
   }
@@ -419,7 +420,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      isEdit ? 'تعديل ${existing.name}' : 'إضافة باقة',
+                      isEdit ? trParams('تعديل {p1}', {'p1': existing.name}) : tr('إضافة باقة'),
                     ),
                   ),
                 ],
@@ -431,41 +432,41 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _formSection('معرّفات المنتجات', Icons.tag_rounded),
+                      _formSection(tr('معرّفات المنتجات'), Icons.tag_rounded),
                       const SizedBox(height: 10),
                       _productIdField(
                         monthlyProductCtrl,
-                        'معرّف المنتج الشهري',
+                        tr('معرّف المنتج الشهري'),
                       ),
-                      _productIdField(yearlyProductCtrl, 'معرّف المنتج السنوي'),
+                      _productIdField(yearlyProductCtrl, tr('معرّف المنتج السنوي')),
                       const SizedBox(height: 18),
                       _formSection(
-                        'بيانات الباقة وحدودها',
+                        tr('بيانات الباقة وحدودها'),
                         Icons.settings_outlined,
                       ),
                       const SizedBox(height: 10),
                       _textField(
                         nameCtrl,
-                        'اسم الباقة',
+                        tr('اسم الباقة'),
                         text: true,
-                        hint: 'مثال: الاحترافية',
+                        hint: tr('مثال: الاحترافية'),
                       ),
                       _textField(
                         idCtrl,
-                        'معرف الباقة',
+                        tr('معرف الباقة'),
                         text: true,
-                        hint: 'مثال: main',
+                        hint: tr('مثال: main'),
                       ),
                       Row(
                         children: [
-                          Expanded(child: _textField(orderCtrl, 'ترتيب العرض')),
+                          Expanded(child: _textField(orderCtrl, tr('ترتيب العرض'))),
                           const SizedBox(width: 10),
-                          Expanded(child: _textField(groupsCtrl, 'المجموعات')),
+                          Expanded(child: _textField(groupsCtrl, tr('المجموعات'))),
                           const SizedBox(width: 10),
                           Expanded(
                             child: _textField(
                               productsStoreCtrl,
-                              'متجر المنتجات ',
+                              tr('متجر المنتجات '),
                             ),
                           ),
                         ],
@@ -473,19 +474,19 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                       Row(
                         children: [
                           Expanded(
-                            child: _textField(itemsCtrl, 'أصناف المخزون'),
+                            child: _textField(itemsCtrl, tr('أصناف المخزون')),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: _textField(invoicesCtrl, 'الفواتير/شهر'),
+                            child: _textField(invoicesCtrl, tr('الفواتير/شهر')),
                           ),
                         ],
                       ),
                       Row(
                         children: [
-                          Expanded(child: _textField(assetsCtrl, 'الأصول')),
+                          Expanded(child: _textField(assetsCtrl, tr('الأصول'))),
                           const SizedBox(width: 10),
-                          Expanded(child: _textField(membersCtrl, 'الأعضاء')),
+                          Expanded(child: _textField(membersCtrl, tr('الأعضاء'))),
                         ],
                       ),
                     ],
@@ -497,7 +498,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                   onPressed: isSaving
                       ? null
                       : () => Navigator.pop(dialogContext),
-                  child: const Text('إلغاء'),
+                  child:  Text(tr('إلغاء')),
                 ),
                 FilledButton.icon(
                   onPressed: isSaving
@@ -507,7 +508,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           if (name.isEmpty) {
                             _showMessage(
                               context,
-                              'أدخل اسم الباقة.',
+                              tr('أدخل اسم الباقة.'),
                               isError: true,
                             );
                             return;
@@ -516,7 +517,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           if (id.isEmpty) {
                             _showMessage(
                               context,
-                              'أدخل اسم الباقة.',
+                              tr('أدخل اسم الباقة.'),
                               isError: true,
                             );
                             return;
@@ -524,7 +525,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           if (id.contains('/')) {
                             _showMessage(
                               context,
-                              'معرّف الباقة لا يجوز أن يحتوي على /.',
+                              tr('معرّف الباقة لا يجوز أن يحتوي على /.'),
                               isError: true,
                             );
                             return;
@@ -534,7 +535,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           if (monthlyId.isEmpty || yearlyId.isEmpty) {
                             _showMessage(
                               context,
-                              'اختر المنتج الشهري والسنوي.',
+                              tr('اختر المنتج الشهري والسنوي.'),
                               isError: true,
                             );
                             return;
@@ -542,7 +543,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           if (monthlyId == yearlyId) {
                             _showMessage(
                               context,
-                              'اختر منتجين مختلفين للشهري والسنوي.',
+                              tr('اختر منتجين مختلفين للشهري والسنوي.'),
                               isError: true,
                             );
                             return;
@@ -561,7 +562,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           )) {
                             _showMessage(
                               context,
-                              'تأكد من إدخال أرقام صحيحة في حقول الترتيب والحدود.',
+                              tr('تأكد من إدخال أرقام صحيحة في حقول الترتيب والحدود.'),
                               isError: true,
                             );
                             return;
@@ -595,7 +596,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                               Navigator.pop(dialogContext);
                             }
                             if (context.mounted) {
-                              _showMessage(context, 'تم حفظ الباقة.');
+                              _showMessage(context, tr('تم حفظ الباقة.'));
                             }
                           } catch (error) {
                             if (dialogContext.mounted) {
@@ -604,7 +605,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                             if (context.mounted) {
                               _showMessage(
                                 context,
-                                'تعذر حفظ الباقة: $error',
+                                '${tr('تعذر حفظ الباقة:')} $error',
                                 isError: true,
                               );
                             }
@@ -620,7 +621,7 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                           ),
                         )
                       : const Icon(Icons.save_rounded, size: 18),
-                  label: Text(isSaving ? 'جارٍ الحفظ' : 'حفظ الباقة'),
+                  label: Text(isSaving ? tr('جارٍ الحفظ') : tr('حفظ الباقة')),
                 ),
               ],
             );
@@ -628,17 +629,17 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
         ),
       );
     } finally {
-      nameCtrl.dispose();
-      idCtrl.dispose();
-      groupsCtrl.dispose();
-      itemsCtrl.dispose();
-      productsStoreCtrl.dispose();
-      invoicesCtrl.dispose();
-      assetsCtrl.dispose();
-      membersCtrl.dispose();
-      orderCtrl.dispose();
-      monthlyProductCtrl.dispose();
-      yearlyProductCtrl.dispose();
+      (nameCtrl as ChangeNotifier).dispose();
+      (idCtrl as ChangeNotifier).dispose();
+      (groupsCtrl as ChangeNotifier).dispose();
+      (itemsCtrl as ChangeNotifier).dispose();
+      (productsStoreCtrl as ChangeNotifier).dispose();
+      (invoicesCtrl as ChangeNotifier).dispose();
+      (assetsCtrl as ChangeNotifier).dispose();
+      (membersCtrl as ChangeNotifier).dispose();
+      (orderCtrl as ChangeNotifier).dispose();
+      (monthlyProductCtrl as ChangeNotifier).dispose();
+      (yearlyProductCtrl as ChangeNotifier).dispose();
     }
   }
 
@@ -689,10 +690,10 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
         textInputAction: TextInputAction.next,
         decoration: InputDecoration(
           labelText: label,
-          hintText: 'اكتب معرّفًا أو اختر من القائمة',
+          hintText: tr('اكتب معرّفًا أو اختر من القائمة'),
           prefixIcon: const Icon(Icons.tag_rounded),
           suffixIcon: PopupMenuButton<String>(
-            tooltip: 'اختيار معرّف مقترح',
+            tooltip: tr('اختيار معرّف مقترح'),
             icon: const Icon(Icons.arrow_drop_down_rounded),
             onSelected: (value) {
               controller.value = TextEditingValue(

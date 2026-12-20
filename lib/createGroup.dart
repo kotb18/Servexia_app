@@ -1,7 +1,10 @@
+// ignore_for_file: file_names
+
 import 'dart:convert';
 import 'dart:io';
 import 'package:awesome_dialog/awesome_dialog.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -14,9 +17,9 @@ import 'package:http/http.dart' as http;
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:maintenance/JoinGroup.dart';
 import 'package:maintenance/Subscruption/plan_selection_page.dart';
-import 'package:maintenance/Subscruption/plan_service.dart';
 import 'package:maintenance/services/billing_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 final BillingService billingService = BillingService();
 String? _completePhoneNumber;
@@ -252,29 +255,31 @@ class _CreategroupState extends State<Creategroup> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('مراجعة البيانات', textAlign: TextAlign.right),
+        title: Text(tr('مراجعة البيانات'), textAlign: TextAlign.right),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('📌 المجموعة: ${_groupNameController.text}'),
             Text(
-              '👤 الأدمن: ${_adminController.text.isEmpty ? 'admin' : _adminController.text}',
+              trParams('📌 المجموعة: {p1}', {'p1': _groupNameController.text}),
             ),
-            Text('📍 المنطقة: $_selectedArea '),
-            Text('📞 الهاتف: ${_completePhoneNumber ?? ''}'),
+            Text(
+              '${tr('👤 الأدمن:')} ${_adminController.text.isEmpty ? 'admin' : _adminController.text}',
+            ),
+            Text(trParams('📍 المنطقة: {p1} ', {'p1': _selectedArea})),
+            Text('${tr('📞 الهاتف:')} ${_completePhoneNumber ?? ''}'),
             if (_purposeController.text.isNotEmpty)
-              Text('📝 الغرض: ${_purposeController.text}'),
+              Text(trParams('📝 الغرض: {p1}', {'p1': _purposeController.text})),
           ],
         ),
         actions: [
           TextButton(
-            child: const Text('تعديل'),
+            child: Text(tr('تعديل')),
             onPressed: () => Navigator.pop(context),
           ),
           ElevatedButton(
-            child: const Text('تأكيد الإنشاء'),
-            onPressed: () {
+            child: Text(tr('تأكيد الإنشاء')),
+            onPressed: () async {
               Navigator.pop(context);
               _handleGroupCreation();
             },
@@ -286,25 +291,39 @@ class _CreategroupState extends State<Creategroup> {
 
   /// 🔹 معالجة منطق إنشاء المجموعة (الاشتراك + التجربة)
   Future<void> _handleGroupCreation() async {
+    await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+      'createGroup2': FieldValue.increment(1),
+    }, SetOptions(merge: true));
+
     _checkSubscriptionStatus();
+
     setState(() => _loading = true);
 
     try {
+      // 2. حالة المستخدم الجديد (تجربة مجانية)
+      if (!isUsed) {
+        print('🔹 المستخدم جديد، عرض تجربة مجانية');
+        _showFreeTrialDialog();
+
+        return;
+      }
       final docs = await FirebaseFirestore.instance
           .collection('groups')
-          .where('members', arrayContains: uid)
+          .where('members.0', isEqualTo: uid)
           .get();
+
       final groups = docs.docs;
-      int? currentGroupsCount = groups.length;
+      int currentGroupsCount = groups.length;
       if (currentGroupsCount >= maxGroup!) {
         AwesomeDialog(
           context: context,
           dialogType: DialogType.warning,
           animType: AnimType.bottomSlide,
-          title: 'لقد وصلت إلى الحد الأقصى للمجموعات',
-          desc:
-              'لا يمكنك إنشاء مجموعات جديدة. يرجى الترقية للاستمتاع بخدمات إضافية.',
-          btnOkText: 'الترقية الآن',
+          title: tr('لقد وصلت إلى الحد الأقصى للمجموعات'),
+          desc: tr(
+            'لا يمكنك إنشاء مجموعات جديدة. يرجى الترقية للاستمتاع بخدمات إضافية.',
+          ),
+          btnOkText: tr('الترقية الآن'),
           btnOkOnPress: () {
             Navigator.of(context).push(
               MaterialPageRoute(
@@ -317,22 +336,20 @@ class _CreategroupState extends State<Creategroup> {
       }
       // 1. حالة انتهاء الاشتراك
       if (isUsed && expiredAt != null && expiredAt!.isBefore(DateTime.now())) {
+        print(
+          '33333333333333333333333333333333333333333333333333333333333333333333333333',
+        );
         _showExpiredDialog();
         return;
       }
 
-      // 2. حالة المستخدم الجديد (تجربة مجانية)
-      if (!isUsed) {
-        _showFreeTrialDialog();
-        return;
-      }
       print('111111111111111111111111111111111111111111');
       // 3. حالة الاشتراك الفعال
       await _executeCreationLogic();
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('حدث خطأ: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(trParams('حدث خطأ: {p1}', {'p1': e}))),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -343,10 +360,10 @@ class _CreategroupState extends State<Creategroup> {
       context: context,
       dialogType: DialogType.warning,
       animType: AnimType.bottomSlide,
-      title: 'انتهت صلاحية اشتراكك',
-      desc: 'يرجى الاشتراك مرة أخرى للاستمرار في استخدام التطبيق',
-      btnCancelText: 'إلغاء',
-      btnOkText: 'الاشتراك الآن',
+      title: tr('انتهت صلاحية اشتراكك'),
+      desc: tr('يرجى الاشتراك مرة أخرى للاستمرار في استخدام التطبيق'),
+      btnCancelText: tr('إلغاء'),
+      btnOkText: tr('الاشتراك الآن'),
       btnCancelOnPress: () {},
       btnOkOnPress: () async {
         Navigator.of(context).push(
@@ -358,51 +375,41 @@ class _CreategroupState extends State<Creategroup> {
     ).show();
   }
 
-  void _showFreeTrialDialog() {
+  void _showFreeTrialDialog() async {
     AwesomeDialog(
       context: context,
       dialogType: DialogType.info,
-      title: 'جرب لمدة شهر مجانًا',
-      desc: 'استمتع بجميع مزايا Servexia لمدة 30 يومًا مجانًا.',
-      btnOkText: 'ابدأ التجربة',
-      btnCancelText: 'إلغاء',
-      btnCancelOnPress: () {},
+      title: tr('جرب لمدة شهر مجانًا'),
+      desc: tr('استمتع بجميع مزايا Servexia لمدة 30 يومًا مجانًا.'),
+      btnOkText: tr('ابدأ التجربة'),
+      btnCancelText: tr('إلغاء'),
+      btnCancelOnPress: () async {
+        await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+          'cancel': FieldValue.increment(1),
+        }, SetOptions(merge: true));
+      },
       btnOkOnPress: () async {
+        await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+          'createGroup1': FieldValue.increment(1),
+        }, SetOptions(merge: true));
         if (_loading) return;
 
         setState(() => _loading = true);
 
         try {
-          final now = DateTime.now().toUtc();
-          final expiredAt = now.add(const Duration(days: 30));
-
-          final planService = PlanService();
-
-          // جلب الباقة وانتظار النتيجة
-          final plans = await planService.getActiveIDPlansMonthly(
-            'servexia_monthly',
+          // [إصلاح H2 — تقرير المراجعة الثالثة] تسجيل التجربة المجانية
+          // انتقل للخادم (Cloud Function startFreeTrial) — كان يُكتب
+          // من العميل مباشرة بنفس حقول الباقة، والقواعد الجديدة تمنع
+          // العميل كتابة حقول الاشتراك إطلاقاً (منع رفع الباقة ذاتياً).
+          final callable = FirebaseFunctions.instance.httpsCallable(
+            'startFreeTrial',
+            //  timeout: const Duration(seconds: 45),
           );
-
-          if (plans.isEmpty) {
-            throw Exception('الباقة غير متاحة حاليًا، حاول مرة أخرى.');
+          final result = await callable.call(<String, dynamic>{});
+          final data = Map<String, dynamic>.from(result.data as Map);
+          if (data['alreadyActive'] == true) {
+            // لديه اشتراك/تجربة سارية — تابع الإنشاء مباشرة
           }
-
-          final plan = plans.first;
-
-          // تسجيل بيانات التجربة المجانية
-          await FirebaseFirestore.instance.collection('users').doc(uid).set({
-            'expiredAt': Timestamp.fromDate(expiredAt),
-            'status': '0',
-            'subscriptionProductId': 'servexia_monthly',
-            'subscriptionUpdatedAt': FieldValue.serverTimestamp(),
-            'maxGroups': plan.maxGroups,
-            'maxInventoryItems': plan.maxInventoryItems,
-            'maxInvoicesPerMonth': plan.maxInvoicesPerMonth,
-            'maxAssets': plan.maxAssets,
-            'maxMembers': plan.maxMembers,
-            'id': plan.id,
-            'users': [uid],
-          }, SetOptions(merge: true));
 
           // التنفيذ بعد نجاح التسجيل فقط
           await _executeCreationLogic();
@@ -426,9 +433,9 @@ class _CreategroupState extends State<Creategroup> {
     AwesomeDialog(
       context: context,
       dialogType: DialogType.error,
-      title: 'خطأ',
+      title: tr('خطأ'),
       desc: msg,
-      btnOkText: 'حسنًا',
+      btnOkText: tr('حسنًا'),
       btnOkOnPress: () {},
     ).show();
   }
@@ -649,8 +656,8 @@ class _CreategroupState extends State<Creategroup> {
                                 onPressed: () =>
                                     Navigator.of(context).maybePop(),
                               ),
-                              const Text(
-                                'إنشاء مجموعة جديدة',
+                              Text(
+                                tr('إنشاء مجموعة جديدة'),
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
@@ -662,14 +669,14 @@ class _CreategroupState extends State<Creategroup> {
 
                           _buildTextField(
                             controller: _groupNameController,
-                            label: 'اسم المجموعة',
+                            label: tr('اسم المجموعة'),
                             icon: Icons.group_work,
                           ),
                           const SizedBox(height: 15),
 
                           _buildTextField(
                             controller: _adminController,
-                            label: 'اسم الأدمن',
+                            label: tr('اسم الأدمن'),
                             icon: Icons.person_outline,
                           ),
                           const SizedBox(height: 15),
@@ -678,7 +685,7 @@ class _CreategroupState extends State<Creategroup> {
                             controller: _areaController,
                             readOnly: true,
                             decoration: _inputDecoration(
-                              'اختر منطقة العمل',
+                              tr('اختر منطقة العمل'),
                               Icons.public,
                             ),
                             onTap: () {
@@ -697,7 +704,7 @@ class _CreategroupState extends State<Creategroup> {
                               );
                             },
                             validator: (v) => v == null || v.isEmpty
-                                ? 'اختر منطقة العمل'
+                                ? tr('اختر منطقة العمل')
                                 : null,
                           ),
 
@@ -710,7 +717,7 @@ class _CreategroupState extends State<Creategroup> {
                               key: ValueKey(_selectedCountryCode),
 
                               decoration: _inputDecoration(
-                                'رقم الهاتف',
+                                tr('رقم الهاتف'),
                                 Icons.phone_android,
                               ),
 
@@ -727,7 +734,7 @@ class _CreategroupState extends State<Creategroup> {
 
                           _buildTextField(
                             controller: _purposeController,
-                            label: 'الغرض (اختياري)',
+                            label: tr('الغرض (اختياري)'),
                             icon: Icons.notes,
                             maxLines: 2,
                             required: false,
@@ -752,8 +759,8 @@ class _CreategroupState extends State<Creategroup> {
                                       ),
                                 label: Text(
                                   faceEmbeddingAdmin!.isEmpty
-                                      ? 'التقاط بصمة الوجه (اختياري)'
-                                      : 'تم تسجيل الوجه ✔',
+                                      ? tr('التقاط بصمة الوجه (اختياري)')
+                                      : tr('تم تسجيل الوجه ✔'),
                                 ),
                                 onPressed: () async {
                                   FocusManager.instance.primaryFocus?.unfocus();
@@ -796,7 +803,9 @@ class _CreategroupState extends State<Creategroup> {
                                     )
                                   : const Icon(Icons.check_circle_outline),
                               label: Text(
-                                _loading ? 'جاري المعالجة...' : 'معاينة وإنشاء',
+                                _loading
+                                    ? tr('جاري المعالجة...')
+                                    : tr('معاينة وإنشاء'),
                               ),
                               style: ElevatedButton.styleFrom(
                                 shape: RoundedRectangleBorder(
@@ -807,7 +816,13 @@ class _CreategroupState extends State<Creategroup> {
                               ),
                               onPressed: _loading
                                   ? null
-                                  : () {
+                                  : () async {
+                                      await FirebaseFirestore.instance
+                                          .collection('actions')
+                                          .doc(uid)
+                                          .set({
+                                            'preview': FieldValue.increment(1),
+                                          }, SetOptions(merge: true));
                                       // faceEmbeddingAdmin = ['kkkk'];
                                       if (!_formKey.currentState!.validate()) {
                                         return;
@@ -815,8 +830,8 @@ class _CreategroupState extends State<Creategroup> {
                                       if (_completePhoneNumber == null) {
                                         AwesomeDialog(
                                           context: context,
-                                          title: 'خطأ',
-                                          desc: 'رقم الهاتف مطلوب',
+                                          title: tr('خطأ'),
+                                          desc: tr('رقم الهاتف مطلوب'),
                                           dialogType: DialogType.error,
                                         ).show();
                                         return;
@@ -825,12 +840,14 @@ class _CreategroupState extends State<Creategroup> {
                                         '0',
                                       )) {
                                         _showError(
-                                          'لا تبدأ الرقم بـ 0 بعد كود الدولة',
+                                          tr(
+                                            'لا تبدأ الرقم بـ 0 بعد كود الدولة',
+                                          ),
                                         );
                                         return;
                                       }
                                       /*   if (faceEmbeddingAdmin.isEmpty) {
-                                        _showError("بصمة الوجه مطلوبة");
+                                        _showError(tr('بصمة الوجه مطلوبة'));
                                         return;
                                       } */
                                       if (_formKey.currentState!.validate()) {
@@ -894,7 +911,8 @@ class _CreategroupState extends State<Creategroup> {
       validator:
           validator ??
           (required
-              ? (v) => v == null || v.trim().isEmpty ? 'هذا الحقل مطلوب' : null
+              ? (v) =>
+                    v == null || v.trim().isEmpty ? tr('هذا الحقل مطلوب') : null
               : null),
       decoration: _inputDecoration(label, icon),
     );

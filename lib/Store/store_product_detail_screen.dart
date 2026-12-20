@@ -11,6 +11,7 @@ import 'package:maintenance/Store/inventory_item_model.dart';
 import 'package:maintenance/Store/store_model.dart';
 import 'package:maintenance/Store/store_service.dart';
 import 'package:maintenance/signIn.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// ═══════════════════════════════════════════════════════════════════════════
 /// 🎨 DYNAMIC PRODUCT DETAIL SCREEN - Responsive Mobile & Web
@@ -105,7 +106,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
       )
       .toColor();
 
-  String get storeName => _store?.name ?? 'متجر';
+  String get storeName => _store?.name ?? tr('متجر');
 
   Map<String, dynamic>? _getColorData(String colorValue) {
     try {
@@ -123,13 +124,13 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
   Future<void> _copyLinkToClipboard() async {
     await Clipboard.setData(ClipboardData(text: _generateProductLink()));
     if (!mounted) return;
-    _showSnackBar('✓ تم نسخ رابط المنتج', isSuccess: true);
+    _showSnackBar(tr('✓ تم نسخ رابط المنتج'), isSuccess: true);
   }
 
   Future<void> _shareProductLink() async {
     await Share.share(
       '${widget.item.name}\n'
-      'السعر: ${widget.item.effectiveStorePrice.toStringAsFixed(2)} ر.س\n'
+      '${tr('السعر:')} ${widget.item.effectiveStorePrice.toStringAsFixed(2)} ر.س\n'
       '${_generateProductLink()}',
       subject: widget.item.name,
     );
@@ -172,7 +173,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'مشاركة المنتج',
+              tr('مشاركة المنتج'),
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -226,8 +227,8 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
                   _shareProductLink();
                 },
                 icon: const Icon(Icons.share),
-                label: const Text(
-                  'مشاركة اللينك',
+                label:  Text(
+                  tr('مشاركة اللينك'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -247,7 +248,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
               child: TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(
-                  'إلغاء',
+                  tr('إلغاء'),
                   style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
                 ),
               ),
@@ -501,8 +502,8 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
                           color: Colors.red.shade600,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Text(
-                          'غير متوفر حالياً',
+                        child:  Text(
+                          tr('غير متوفر حالياً'),
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -637,8 +638,8 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
                   color: Colors.red.shade600,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Text(
-                  'غير متوفر حالياً',
+                child:  Text(
+                  tr('غير متوفر حالياً'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -714,7 +715,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  'خصم ${item.discountPercentage?.toInt()}%',
+                  trParams('خصم {p1}%', {'p1': item.discountPercentage?.toInt()}),
                   style: TextStyle(
                     color: Colors.red.shade600,
                     fontWeight: FontWeight.bold,
@@ -729,7 +730,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
             item.storeDescription!.isNotEmpty) ...[
           const SizedBox(height: 20),
           Text(
-            'الوصف',
+            tr('الوصف'),
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
@@ -757,7 +758,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
         Row(
           children: [
             Text(
-              'اختر اللون',
+              tr('اختر اللون'),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -868,7 +869,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
         Row(
           children: [
             Text(
-              'اختر المقاس',
+              tr('اختر المقاس'),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -942,7 +943,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'الكمية',
+          tr('الكمية'),
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
@@ -988,7 +989,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
             ),
             const SizedBox(width: 16),
             Text(
-              'المتوفر: ${item.quantity} ${item.unit}',
+              trParams('المتوفر: {p1} {p2}', {'p1': item.quantity, 'p2': item.unit}),
               style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
             ),
           ],
@@ -1028,7 +1029,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'معلومات إضافية',
+            tr('معلومات إضافية'),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
@@ -1036,13 +1037,13 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _buildInfoRow('رقم المنتج (SKU)', item.sku),
+          _buildInfoRow(tr('رقم المنتج (SKU)'), item.sku),
           const Divider(height: 24),
-          _buildInfoRow('الوحدة', item.unit),
+          _buildInfoRow(tr('الوحدة'), item.unit),
           const Divider(height: 24),
           _buildInfoRow(
-            'التوفر',
-            item.isInStock ? '✓ متوفر في المخزن' : '✗ غير متوفر',
+            tr('التوفر'),
+            item.isInStock ? tr('✓ متوفر في المخزن') : tr('✗ غير متوفر'),
             valueColor: item.isInStock
                 ? Colors.green.shade700
                 : Colors.red.shade600,
@@ -1290,7 +1291,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           action: SnackBarAction(
-            label: 'عرض السلة',
+            label: tr('عرض السلة'),
             textColor: Colors.white,
             onPressed: () => context.push(
               Uri(
@@ -1309,7 +1310,7 @@ class _StoreProductDetailScreenState extends State<StoreProductDetailScreen> {
     } catch (e) {
       setState(() => _isAddingToCart = false);
       if (!mounted) return;
-      _showSnackBar('⚠ حدث خطأ: $e');
+      _showSnackBar(trParams('⚠ حدث خطأ: {p1}', {'p1': e}));
     }
   }
 

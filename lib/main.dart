@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +21,7 @@ import 'package:maintenance/firebase_options.dart';
 import 'package:maintenance/homePage.dart';
 import 'package:maintenance/invoiceSettings.dart';
 import 'package:maintenance/joinReq.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/customersSuppliers.dart';
 import 'package:maintenance/reportPage.dart';
 import 'package:maintenance/invoicePage.dart';
@@ -44,8 +46,10 @@ import 'package:maintenance/Store/customer_orders_screen.dart';
 import 'package:maintenance/Store/store_checkout_screen.dart';
 import 'package:maintenance/Store/store_cart_service.dart';
 import 'package:provider/provider.dart';
+
 // ✅ Conditional import للـ Platform Setup
 import 'mobile_setup.dart' if (dart.library.html) 'web_setup.dart';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -57,6 +61,10 @@ bool _notificationsInitialized = false;
 
 Future<void> initializeNotifications() async {
   if (_notificationsInitialized) return;
+  if (kIsWeb) {
+    debugPrint('Local notifications are not initialized on the web.');
+    return;
+  }
 
   tz.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
@@ -68,10 +76,11 @@ Future<void> initializeNotifications() async {
 
   await _notifications.initialize(settings: initializationSettings);
 
-  const channel = AndroidNotificationChannel(
+  // ملاحظة: لا يمكن استخدام const هنا لأن tr() تُقيَّم وقت التشغيل.
+  final channel = AndroidNotificationChannel(
     'task_reminders',
-    'تنبيهات المهام',
-    description: 'تنبيهات مواعيد بدء المهام',
+    tr('تنبيهات المهام'),
+    description: tr('تنبيهات مواعيد بدء المهام'),
     importance: Importance.high,
   );
 
@@ -92,6 +101,10 @@ Future<void> scheduleTaskReminder({
   required DateTime startTime,
   int reminderMinutes = 15,
 }) async {
+  if (kIsWeb) {
+    debugPrint('Task reminders are not scheduled on the web.');
+    return;
+  }
   if (taskId.trim().isEmpty || taskTitle.trim().isEmpty) {
     debugPrint('⚠️ لا يمكن جدولة تنبيه بدون taskId أو عنوان المهمة');
     return;
@@ -117,11 +130,12 @@ Future<void> scheduleTaskReminder({
   final scheduledDate = tz.TZDateTime.from(reminderTime, tz.local);
   final notificationId = taskId.hashCode & 0x7fffffff;
 
-  const notificationDetails = NotificationDetails(
+  // ملاحظة: لا يمكن استخدام const هنا لأن tr() تُقيَّم وقت التشغيل.
+  final notificationDetails = NotificationDetails(
     android: AndroidNotificationDetails(
       'task_reminders',
-      'تنبيهات المهام',
-      channelDescription: 'تنبيهات مواعيد بدء المهام',
+      tr('تنبيهات المهام'),
+      channelDescription: tr('تنبيهات مواعيد بدء المهام'),
       importance: Importance.high,
       priority: Priority.high,
       enableVibration: true,
@@ -144,7 +158,7 @@ Future<void> scheduleTaskReminder({
 
   await _notifications.zonedSchedule(
     id: notificationId,
-    title: 'تنبيه مهمة',
+    title: tr('تنبيه مهمة'),
     body: '$taskTitle ستبدأ بعد $reminderMinutes دقيقة',
     scheduledDate: scheduledDate,
     notificationDetails: notificationDetails,
@@ -226,77 +240,70 @@ Future<void> main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // ============================================================
-  // 5️⃣ تهيئة Firebase Cloud Messaging
-  // ============================================================
-
-  final FirebaseMessaging fcm = FirebaseMessaging.instance;
-
-  // ============================================================
-  // 6️⃣ طلب صلاحية الإشعارات من المستخدم
-  //
-  // خصوصًا Android 13+
-  // ============================================================
-  /* final androidPlugin = _notifications
-      .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >(); */
-  await fcm.requestPermission(alert: true, badge: true, sound: true);
-  // await androidPlugin?.requestExactAlarmsPermission();
-  // ============================================================
-  // 7️⃣ استقبال الإشعارات عندما يكون التطبيق مفتوحًا
-  //
-  // هنا يمكنك التعامل مع الإشعار إذا كان التطبيق Foreground.
-  //
-  // لاحظ أن الـ Data Message الخاصة بجدولة المهمة
-  // سيتم التعامل معها أيضًا من خلال البيانات.
-  // ============================================================
-
-  FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-    debugPrint('Foreground message: ${message.messageId}');
-
-    debugPrint('Title: ${message.notification?.title}');
-
-    debugPrint('Body: ${message.notification?.body}');
-
-    debugPrint('Data: ${message.data}');
-
-    if (message.data['type'] == 'schedule_task') {
-      final taskId = message.data['taskId'];
-      final taskTitle = message.data['title'];
-      final taskDateTimeString = message.data['taskDateTime'];
-      final taskDateTime = taskDateTimeString == null
-          ? null
-          : DateTime.tryParse(taskDateTimeString);
-      final reminderMinutes =
-          int.tryParse(message.data['reminderMinutes'] ?? '15') ?? 15;
-
-      if (taskId != null && taskTitle != null && taskDateTime != null) {
-        scheduleTaskReminder(
-          taskId: taskId,
-          taskTitle: taskTitle,
-          startTime: taskDateTime,
-          reminderMinutes: reminderMinutes,
-        );
-      }
+  // تهيئة Messaging خدمة اختيارية؛ لا نمنع تشغيل الواجهة إذا رفض المتصفح
+  // صلاحية الإشعارات أو لم تُضبط خدمة Service Worker الخاصة بـ FCM Web.
+  if (!kIsWeb) {
+    final FirebaseMessaging fcm = FirebaseMessaging.instance;
+    try {
+      await fcm.requestPermission(alert: true, badge: true, sound: true);
+    } catch (error, stackTrace) {
+      debugPrint('FCM permission was not initialized: $error');
+      debugPrint('$stackTrace');
     }
-  });
+
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      debugPrint('Foreground message: ${message.messageId}');
+
+      debugPrint('Title: ${message.notification?.title}');
+
+      debugPrint('Body: ${message.notification?.body}');
+
+      debugPrint('Data: ${message.data}');
+
+      if (message.data['type'] == 'schedule_task') {
+        final taskId = message.data['taskId'];
+        final taskTitle = message.data['title'];
+        final taskDateTimeString = message.data['taskDateTime'];
+        final taskDateTime = taskDateTimeString == null
+            ? null
+            : DateTime.tryParse(taskDateTimeString);
+        final reminderMinutes =
+            int.tryParse(message.data['reminderMinutes'] ?? '15') ?? 15;
+
+        if (taskId != null && taskTitle != null && taskDateTime != null) {
+          scheduleTaskReminder(
+            taskId: taskId,
+            taskTitle: taskTitle,
+            startTime: taskDateTime,
+            reminderMinutes: reminderMinutes,
+          );
+        }
+      }
+    });
+
+    // ============================================================
+    // 8️⃣ تسجيل Background Handler
+    //
+    // مهم جدًا:
+    // الدالة يجب أن تكون خارج main()
+    // وأن تكون Top-Level Function.
+    //
+    // لذلك وضعنا:
+    //
+    // @pragma('vm:entry-point')
+    //
+    // فوقها.
+    // ============================================================
+
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
 
   // ============================================================
-  // 8️⃣ تسجيل Background Handler
-  //
-  // مهم جدًا:
-  // الدالة يجب أن تكون خارج main()
-  // وأن تكون Top-Level Function.
-  //
-  // لذلك وضعنا:
-  //
-  // @pragma('vm:entry-point')
-  //
-  // فوقها.
+  // تهيئة لغة التطبيق (تعدد اللغات)
   // ============================================================
-
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  // تُستدعى بعد تهيئة Firebase لقراءة اللغة المحفوظة محلياً
+  // أو من حساب المستخدم. اللغة الافتراضية هي العربية.
+  await LocaleController.instance.init();
 
   // ============================================================
   // 9️⃣ تشغيل التطبيق
@@ -316,21 +323,31 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      title: 'Servexia',
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: const [Locale('ar', 'AE')],
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-        fontFamily: "ElMessiri",
-      ),
-      routerConfig: _router,
+    // الاستماع لوحدة التحكم باللغة: أي تغيير للغة يعيد بناء
+    // MaterialApp فوراً وتنعكس اللغة الجديدة على كامل التطبيق.
+    return ListenableBuilder(
+      listenable: LocaleController.instance,
+      builder: (context, _) {
+        final controller = LocaleController.instance;
+        return MaterialApp.router(
+          debugShowCheckedModeBanner: false,
+          title: 'Servexia',
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          // اللغات المدعومة: العربية / الإنجليزية / الفرنسية
+          supportedLocales: LocaleController.supportedLocales,
+          locale: controller.locale,
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+            useMaterial3: true,
+            fontFamily: "ElMessiri",
+          ),
+          routerConfig: _router,
+        );
+      },
     );
   }
 }
@@ -475,7 +492,9 @@ final GoRouter _router = GoRouter(
             // خطأ
             if (snapshot.hasError) {
               return Scaffold(
-                body: Center(child: Text('خطأ: ${snapshot.error}')),
+                body: Center(
+                  child: Text(trParams('خطأ: {p1}', {'p1': snapshot.error})),
+                ),
               );
             }
 
@@ -492,8 +511,8 @@ final GoRouter _router = GoRouter(
                         color: Colors.red,
                       ),
                       const SizedBox(height: 16),
-                      const Text(
-                        'المنتج غير موجود',
+                      Text(
+                        tr('المنتج غير موجود'),
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
@@ -502,7 +521,7 @@ final GoRouter _router = GoRouter(
                       const SizedBox(height: 16),
                       ElevatedButton(
                         onPressed: () => context.go('/shop/$groupId'),
-                        child: const Text('الرجوع للمتجر'),
+                        child: Text(tr('الرجوع للمتجر')),
                       ),
                     ],
                   ),
@@ -779,14 +798,14 @@ final GoRouter _router = GoRouter(
         children: [
           const Icon(Icons.error_outline, size: 80, color: Colors.red),
           const SizedBox(height: 16),
-          const Text(
-            'الصفحة غير موجودة',
+          Text(
+            tr('الصفحة غير موجودة'),
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
             onPressed: () => context.go('/'),
-            child: const Text('الرجوع للرئيسية'),
+            child: Text(tr('الرجوع للرئيسية')),
           ),
         ],
       ),

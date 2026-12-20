@@ -1,300 +1,252 @@
-```html
 <!DOCTYPE html>
-<html>
+<html lang="ar" dir="rtl">
 <head>
-  <meta name="google-signin-client_id"
-        content="840926699694-r9mnr3amfb0hsv5mrkicgc62k8a0bp47.apps.googleusercontent.com">
-
   <base href="$FLUTTER_BASE_HREF">
-
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Servexia">
+  <meta name="theme-color" content="#0175C2">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
-  <!-- ✅ CORS -->
-  <meta http-equiv="Access-Control-Allow-Origin" content="*">
-
-  <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Servexia">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="manifest" href="manifest.json">
 
   <title>Servexia</title>
 
-  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #ffffff;
+    }
 
-  <script>
-    // The value below is injected by flutter build, do not touch.
-    const serviceWorkerVersion = null;
-  </script>
+    body { overflow-x: hidden; }
 
-  <!-- ✅ سكريبت CORS -->
-  <script>
-    document.addEventListener('DOMContentLoaded', function() {
+    #pwa-install-prompt,
+    #in-app-banner {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: grid;
+      place-items: end center;
+      padding: 16px;
+      box-sizing: border-box;
+      background: rgba(0, 0, 0, .55);
+      font-family: Arial, sans-serif;
+    }
 
-      const observer = new MutationObserver(function(mutations) {
+    #pwa-install-prompt[hidden] { display: none; }
+    #in-app-banner { display: none; place-items: center; }
 
-        mutations.forEach(function(mutation) {
+    .pwa-card, .browser-card {
+      position: relative;
+      width: min(100%, 420px);
+      box-sizing: border-box;
+      padding: 24px;
+      border-radius: 18px;
+      background: #ffffff;
+      color: #222222;
+      text-align: right;
+      direction: rtl;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .25);
+    }
 
-          mutation.addedNodes.forEach(function(node) {
+    .browser-card {
+      width: calc(100% - 40px);
+      max-width: 380px;
+      text-align: center;
+      padding: 30px 22px 24px;
+    }
 
-            if (node.tagName === 'IMG') {
-              node.crossOrigin = 'anonymous';
-            }
+    .pwa-card strong {
+      display: block;
+      padding-left: 28px;
+      font-size: 20px;
+    }
 
-          });
+    .pwa-card p, .browser-card p {
+      margin: 12px 0 18px;
+      line-height: 1.8;
+    }
 
-        });
+    .browser-card h2 {
+      margin: 0 0 10px;
+      font-size: 21px;
+    }
 
-      });
+    .browser-icon {
+      margin-bottom: 18px;
+      color: #007AFF;
+      font-size: 64px;
+      line-height: 1;
+    }
 
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true
-      });
+    #pwa-install-button, .browser-card button {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 13px;
+      background: #007AFF;
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
 
-    });
-  </script>
-
-  <!-- Flutter initialization -->
-  <script src="flutter.js" defer></script>
-
+    .pwa-close {
+      position: absolute;
+      top: 7px;
+      left: 12px;
+      border: 0;
+      background: transparent;
+      color: #222222;
+      font-size: 26px;
+      cursor: pointer;
+    }
+  </style>
 </head>
 
 <body>
-
-  <!-- ================================================= -->
-  <!-- ✅ بانر فتح الموقع في المتصفح الخارجي -->
-  <!-- ================================================= -->
-
-  <div id="in-app-banner"
-       style="
-         display:none;
-         position:fixed;
-         inset:0;
-         background:rgba(0,0,0,0.55);
-         z-index:99999;
-         font-family:sans-serif;
-         direction:rtl;
-         align-items:center;
-         justify-content:center;
-       ">
-
-    <!-- الصندوق الأبيض -->
-    <div style="
-      width:calc(100% - 40px);
-      max-width:380px;
-      background:#ffffff;
-      border-radius:20px;
-      padding:30px 22px 24px;
-      text-align:center;
-      box-shadow:0 12px 40px rgba(0,0,0,0.30);
-    ">
-
-      <!-- =============================== -->
-      <!-- أيقونة Share بأسلوب iOS -->
-      <!-- =============================== -->
-
-      <div style="
-        width:70px;
-        height:70px;
-        margin:0 auto 18px;
-        display:flex;
-        align-items:center;
-        justify-content:center;
-      ">
-
-        <svg
-          width="64"
-          height="64"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-
-          <!-- سهم المشاركة -->
-          <path
-            d="M12 3L7 8H10V15H14V8H17L12 3Z"
-            fill="#007AFF"
-          />
-
-          <!-- الصندوق -->
-          <path
-            d="M5 11V19C5 20.1 5.9 21 7 21H17C18.1 21 19 20.1 19 19V11"
-            stroke="#007AFF"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-
-        </svg>
-
-      </div>
-
-      <!-- العنوان -->
-
-      <div style="
-        font-size:21px;
-        font-weight:700;
-        color:#222222;
-        margin-bottom:10px;
-      ">
-        افتح الموقع في المتصفح
-      </div>
-
-      <!-- النص -->
-
-      <div style="
-        font-size:15px;
-        line-height:1.9;
-        color:#666666;
-        margin-bottom:24px;
-      ">
-        للتجربة الأفضل واستخدام جميع إمكانيات
-        Servexia، يُفضل فتح الموقع في المتصفح الخارجي.
-      </div>
-
-      <!-- زر فتح المتصفح -->
-
-      <button
-        onclick="openExternalBrowser()"
-        style="
-          width:100%;
-          padding:14px 20px;
-          background:#007AFF;
-          color:#ffffff;
-          border:none;
-          border-radius:11px;
-          font-size:16px;
-          font-weight:700;
-          cursor:pointer;
-          box-shadow:0 4px 12px rgba(0,122,255,0.25);
-        "
-      >
-        افتح الآن
-      </button>
-
+  <!-- نافذة تثبيت PWA -->
+  <div id="pwa-install-prompt" hidden>
+    <div class="pwa-card" role="dialog" aria-modal="true" aria-labelledby="pwa-title">
+      <button id="pwa-close" class="pwa-close" type="button" aria-label="إغلاق">×</button>
+      <strong id="pwa-title">ثبّت تطبيق Servexia</strong>
+      <p id="pwa-message"></p>
+      <button id="pwa-install-button" type="button"></button>
     </div>
-
   </div>
 
-
-  <!-- ================================================= -->
-  <!-- فحص المتصفح الداخلي -->
-  <!-- ================================================= -->
+  <!-- رسالة فتح الموقع في Safari أو المتصفح الخارجي -->
+  <div id="in-app-banner">
+    <div class="browser-card">
+      <div class="browser-icon" aria-hidden="true">↥</div>
+      <h2>افتح الموقع في Safari</h2>
+      <p>لأن WhatsApp على iPhone يستخدم متصفحًا داخليًا قد لا يشغل التطبيق بشكل صحيح، اضغط على زر المشاركة واختر «فتح في Safari».</p>
+      <button type="button" onclick="openExternalBrowser()">افتح الآن</button>
+    </div>
+  </div>
 
   <script>
+    (() => {
+      const promptBox = document.getElementById('pwa-install-prompt');
+      const message = document.getElementById('pwa-message');
+      const installButton = document.getElementById('pwa-install-button');
+      const closeButton = document.getElementById('pwa-close');
+
+      let deferredInstallPrompt = null;
+      let promptWasShown = false;
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/i.test(ua);
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+        navigator.standalone === true;
+
+      window.isIOSInAppBrowser = function () {
+        const inApp = /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Line\/|Telegram|TikTok|GSA\//i.test(ua);
+        return isIOS && inApp;
+      };
+
+      function hidePrompt() {
+        promptBox.hidden = true;
+      }
+
+      function showPrompt(text, buttonText, action) {
+        if (isStandalone || promptWasShown) return;
+        promptWasShown = true;
+        message.textContent = text;
+        installButton.textContent = buttonText;
+        installButton.onclick = action;
+        promptBox.hidden = false;
+      }
+
+      closeButton.addEventListener('click', hidePrompt);
+
+      window.showServexiaInstallPrompt = function () {
+        if (isStandalone) return;
+
+        if (isIOS) {
+          showPrompt(
+            'لتثبيت Servexia على جهازك، افتح الموقع في Safari، ثم اضغط زر المشاركة واختر «إضافة إلى الشاشة الرئيسية».',
+            'حسنًا',
+            hidePrompt
+          );
+        } else if (isAndroid && deferredInstallPrompt) {
+          showPrompt(
+            'أضف Servexia إلى الشاشة الرئيسية للوصول إليه بسرعة.',
+            'تثبيت التطبيق',
+            async () => {
+              if (!deferredInstallPrompt) return;
+              deferredInstallPrompt.prompt();
+              await deferredInstallPrompt.userChoice;
+              deferredInstallPrompt = null;
+              hidePrompt();
+            }
+          );
+        } else if (isAndroid) {
+          showPrompt(
+            'لتثبيت Servexia، افتح قائمة المتصفح واختر «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».',
+            'حسنًا',
+            hidePrompt
+          );
+        }
+      };
+
+      if (!isStandalone && isAndroid) {
+        window.addEventListener('beforeinstallprompt', event => {
+          event.preventDefault();
+          deferredInstallPrompt = event;
+          window.showServexiaInstallPrompt();
+        });
+        window.addEventListener('appinstalled', hidePrompt);
+      }
+
+      window.addEventListener('load', () => {
+        setTimeout(() => window.showServexiaInstallPrompt(), 1200);
+      });
+    })();
+
+    function isAndroidInAppBrowser() {
+      const ua = navigator.userAgent || '';
+      return /Android/i.test(ua) &&
+        /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Telegram|TikTok/i.test(ua);
+    }
 
     function isInAppBrowser() {
-
-      var ua = navigator.userAgent.toLowerCase();
-
-      return (
-        ua.indexOf('fbav') > -1 ||
-        ua.indexOf('fban') > -1 ||
-        ua.indexOf('instagram') > -1 ||
-        ua.indexOf('whatsapp') > -1 ||
-        ua.indexOf('telegram') > -1 ||
-        ua.indexOf('tiktok') > -1
-      );
-
+      return window.isIOSInAppBrowser() || isAndroidInAppBrowser();
     }
-
 
     function openExternalBrowser() {
-
-      var url = window.location.href;
-
-      if (/android/i.test(navigator.userAgent)) {
-
-        // ========================================
-        // فتح Chrome على Android باستخدام Intent
-        // ========================================
-
-        var cleanUrl =
-          window.location.host +
-          window.location.pathname +
-          window.location.search;
-
-        window.location.href =
-          'intent://' +
-          cleanUrl +
-          '#Intent;' +
-          'scheme=https;' +
-          'package=com.android.chrome;' +
-          'end';
-
+      const url = window.location.href;
+      if (/Android/i.test(navigator.userAgent)) {
+        const cleanUrl = window.location.host + window.location.pathname + window.location.search;
+        window.location.href = 'intent://' + cleanUrl + '#Intent;scheme=https;package=com.android.chrome;end';
       } else {
-
-        // ========================================
-        // iPhone / iPad
-        // ========================================
-
-        window.open(url, '_blank');
-
+        window.open(url, '_blank', 'noopener,noreferrer');
       }
-
     }
-
-
-    // ========================================
-    // إظهار البانر إذا كان In-App Browser
-    // ========================================
 
     if (isInAppBrowser()) {
-
-      var banner = document.getElementById('in-app-banner');
-
-      if (banner) {
-
-        banner.style.display = 'flex';
-
-      }
-
+      document.getElementById('in-app-banner').style.display = 'grid';
     }
 
+    // Flutter Web الحديث: لا نشغله داخل WhatsApp على iPhone.
+    // في المتصفح العادي يتم تحميل bootstrap الرسمي تلقائيًا.
+    if (!window.isIOSInAppBrowser()) {
+      const flutterBootstrap = document.createElement('script');
+      flutterBootstrap.src = 'flutter_bootstrap.js';
+      flutterBootstrap.async = true;
+      document.body.appendChild(flutterBootstrap);
+    }
   </script>
-
-
-  <!-- ================================================= -->
-  <!-- Flutter -->
-  <!-- ================================================= -->
-
-  <script>
-
-    window.addEventListener('load', function(ev) {
-
-      // Download main.dart.js
-
-      _flutter.loader.loadEntrypoint({
-
-        serviceWorker: {
-          serviceWorkerVersion: serviceWorkerVersion,
-        },
-
-        onEntrypointLoaded: function(engineInitializer) {
-
-          engineInitializer
-            .initializeEngine()
-            .then(function(appRunner) {
-
-              appRunner.runApp();
-
-            });
-
-        }
-
-      });
-
-    });
-
-  </script>
-
 </body>
 </html>
-```

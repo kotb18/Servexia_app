@@ -1,5 +1,6 @@
 import 'dart:convert';
-
+// ضع products_ar_fr.dart في نفس مجلد هذا الملف، أو عدّل مسار الاستيراد.
+import 'package:maintenance/products.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:awesome_dialog/awesome_dialog.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -10,6 +11,7 @@ import 'package:maintenance/homePage.dart';
 import 'package:maintenance/invoicePage.dart';
 import 'package:maintenance/workSpace.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class AddInventoryItemScreen extends StatefulWidget {
   final String groupId;
@@ -60,6 +62,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
   bool generatingSku = false;
   bool? isWeighted;
   bool _skuSelectedOnce = false;
+  bool _isApplyingCatalogProduct = false;
 
   CollectionReference<Map<String, dynamic>> get _itemsRef => FirebaseFirestore
       .instance
@@ -161,7 +164,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
       }
     } catch (e) {
       if (mounted) {
-        _showSnack('تعذر توليد كود الصنف. يمكنك إدخاله يدويًا.');
+        _showSnack(tr('تعذر توليد كود الصنف. يمكنك إدخاله يدويًا.'));
       }
     } finally {
       if (mounted) setState(() => generatingSku = false);
@@ -173,11 +176,79 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
     return double.tryParse(normalized) ?? 0.0;
   }
 
+  String _normalizedBarcode(String value) {
+    // الباركود يُحفظ كنص حتى لا نفقد الأصفار الموجودة في بدايته.
+    return value.trim().replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  String _localizedCatalogValue(dynamic value) {
+    if (value is! Map) return value?.toString().trim() ?? '';
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final localized = value[languageCode]?.toString().trim() ?? '';
+    if (localized.isNotEmpty) return localized;
+    final arabic = value['ar']?.toString().trim() ?? '';
+    if (arabic.isNotEmpty) return arabic;
+    return value['en']?.toString().trim() ?? '';
+  }
+
+  Map<String, dynamic>? _findCatalogProduct(String barcode) {
+    final normalized = _normalizedBarcode(barcode);
+    if (normalized.isEmpty) return null;
+    for (final rawProduct in products) {
+      if (rawProduct is! Map) continue;
+      final product = Map<String, dynamic>.from(rawProduct);
+      final productBarcode = _normalizedBarcode(
+        product['barcode']?.toString() ?? '',
+      );
+      if (productBarcode == normalized) return product;
+    }
+    return null;
+  }
+
+  void _applyProductByBarcode(String barcode, {bool showResult = false}) {
+    if (_isApplyingCatalogProduct) return;
+    final product = _findCatalogProduct(barcode);
+    if (product == null) {
+      if (showResult) {
+        _showSnack(tr('لم يتم العثور على المنتج في قائمة المنتجات'));
+      }
+      return;
+    }
+
+    final name = _localizedCatalogValue(product['name']);
+    final unit = _localizedCatalogValue(product['unit']);
+    final brand = _localizedCatalogValue(product['brand']);
+    final size = product['size']?.toString().trim() ?? '';
+    final catalogNotes = [
+      if (brand.isNotEmpty) '${tr('العلامة التجارية')}: $brand',
+      if (size.isNotEmpty) '${tr('الحجم')}: $size',
+    ].join(' • ');
+
+    _isApplyingCatalogProduct = true;
+    setState(() {
+      if (name.isNotEmpty) nameController.text = name;
+      if (unit.isNotEmpty && unitController.text.trim().isEmpty) {
+        unitController.text = unit;
+      }
+      if (catalogNotes.isNotEmpty && notesController.text.trim().isEmpty) {
+        notesController.text = catalogNotes;
+      }
+      skuController.text = barcode.trim();
+    });
+    _isApplyingCatalogProduct = false;
+
+    if (showResult) {
+      _showSnack(tr('تم العثور على المنتج وتعبئة بياناته تلقائيًا'));
+    }
+  }
+
   int maxInventoryItems = 0;
   Future<int?> getMaxInventoryItems() async {
     final currentPlanId = planId;
     if (currentPlanId == null || currentPlanId.trim().isEmpty) {
-      _showSnack('تعذر تحديد خطتك الحالية. أعد تسجيل الدخول وحاول مرة أخرى.');
+      _showSnack(
+        tr('تعذر تحديد خطتك الحالية. أعد تسجيل الدخول وحاول مرة أخرى.'),
+      );
       return null;
     }
 
@@ -188,7 +259,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
           .get();
       final data = doc.data();
       if (!doc.exists || data == null) {
-        if (mounted) _showSnack('لم يتم العثور على بيانات الخطة الحالية.');
+        if (mounted) _showSnack(tr('لم يتم العثور على بيانات الخطة الحالية.'));
         return null;
       }
 
@@ -199,7 +270,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
       return limit;
     } catch (e) {
       debugPrint('تعذر تحميل حد الأصناف: $e');
-      if (mounted) _showSnack('تعذر تحميل بيانات الخطة. حاول مرة أخرى.');
+      if (mounted) _showSnack(tr('تعذر تحميل بيانات الخطة. حاول مرة أخرى.'));
       return null;
     }
   }
@@ -213,7 +284,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
       return count;
     } catch (e) {
       debugPrint('تعذر تحميل عدد الأصناف: $e');
-      if (mounted) _showSnack('تعذر التحقق من عدد الأصناف. حاول مرة أخرى.');
+      if (mounted) _showSnack(tr('تعذر التحقق من عدد الأصناف. حاول مرة أخرى.'));
       return null;
     }
   }
@@ -228,11 +299,14 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         await AwesomeDialog(
           context: context,
           dialogType: DialogType.warning,
-          title: 'حد أقصى لعدد الأصناف',
+          title: tr('حد أقصى لعدد الأصناف'),
           desc: uid == creatorId
-              ? 'لقد وصلت إلى الحد الأقصى لعدد الأصناف المسموح به في خطتك الحالية ($maxInventoryItems صنف). الرجاء ترقية خطتك لإضافة المزيد من الأصناف.'
+              ? trParams(
+                  'لقد وصلت إلى الحد الأقصى لعدد الأصناف المسموح به في خطتك الحالية ({p1} صنف). الرجاء ترقية خطتك لإضافة المزيد من الأصناف.',
+                  {'p1': maxInventoryItems},
+                )
               : 'لقد وصلت إلى الحد الأقصى لعدد الأصناف المخزنية المسموح بها.',
-          btnOkText: 'حسنًا',
+          btnOkText: tr('حسنًا'),
           btnOkOnPress: uid == creatorId
               ? () async {
                   await Navigator.of(context).push(
@@ -256,7 +330,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
 
     final sku = skuController.text.trim();
     if (!RegExp(r'^\d+$').hasMatch(sku)) {
-      _showError('كود الصنف يجب أن يتكون من أرقام فقط');
+      _showError(tr('كود الصنف يجب أن يتكون من أرقام فقط'));
       return;
     }
 
@@ -284,7 +358,8 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                 'notes': notesController.text.trim(),
                 'createdAt': FieldValue.serverTimestamp(),
                 'price': price,
-                'coast': cost,
+                'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
+                'coast': cost, // توافق مع الحقل القديم
                 'isInStore': false,
                 'imagesList': [],
                 'isNewlyAdded': true,
@@ -313,7 +388,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
 
       if (existingItem.exists) {
         if (mounted) setState(() => loading = false);
-        _showError('يوجد صنف آخر بنفس الكود، الرجاء استخدام كود مختلف');
+        _showError(tr('يوجد صنف آخر بنفس الكود، الرجاء استخدام كود مختلف'));
         return;
       }
 
@@ -328,7 +403,8 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         'notes': notesController.text.trim(),
         'createdAt': FieldValue.serverTimestamp(),
         'price': price,
-        'coast': cost,
+        'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
+                'coast': cost, // توافق مع الحقل القديم
         'isInStore': false,
         'imagesList': [],
         'isNewlyAdded': false,
@@ -342,10 +418,11 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         'unit': unitController.text.trim(),
         'note': notesController.text.trim(),
         'createdBy':
-            FirebaseAuth.instance.currentUser?.displayName ?? 'غير معروف',
+            FirebaseAuth.instance.currentUser?.displayName ?? tr('غير معروف'),
         'createdAt': FieldValue.serverTimestamp(),
         'price': price,
-        'coast': cost,
+        'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
+                'coast': cost, // توافق مع الحقل القديم
       });
       await batch.commit();
 
@@ -353,7 +430,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
       Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        _showError('تعذر حفظ الصنف. تأكد من الاتصال وحاول مرة أخرى.');
+        _showError(tr('تعذر حفظ الصنف. تأكد من الاتصال وحاول مرة أخرى.'));
       }
     } finally {
       if (mounted) setState(() => loading = false);
@@ -364,9 +441,9 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
     AwesomeDialog(
       context: context,
       dialogType: DialogType.error,
-      title: 'خطأ',
+      title: tr('خطأ'),
       desc: message,
-      btnOkText: 'حسنًا',
+      btnOkText: tr('حسنًا'),
       btnOkOnPress: () {},
     ).show();
   }
@@ -398,7 +475,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
 
     final raw = (scanResult['raw'] ?? '').toString().trim();
     if (raw.isEmpty) {
-      _showError('لم يتم قراءة أي بيانات');
+      _showError(tr('لم يتم قراءة أي بيانات'));
       return;
     }
 
@@ -432,8 +509,12 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         setState(() {
           if (name.isNotEmpty) nameController.text = name;
           if (barcode.isNotEmpty) skuController.text = barcode;
-          if (price > 0) coastController.text = price.toString();
+          // [إصلاح P1-7] سعر المسح الضوئي هو سعر البيع → حقل السعر فقط.
+          // يُمنع تعبئة التكلفة من سعر البيع.
+          if (price > 0) priceController.text = price.toString();
         });
+        if (barcode.isNotEmpty)
+          _applyProductByBarcode(barcode, showResult: true);
         return;
       }
     } catch (_) {
@@ -442,11 +523,14 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
 
     if (RegExp(r'^[0-9]+$').hasMatch(raw)) {
       setState(() => skuController.text = raw);
+      _applyProductByBarcode(raw, showResult: true);
     } else if (raw.startsWith('http')) {
-      _showSnack('تمت قراءة رابط وليس باركود رقميًا؛ أدخل كود الصنف يدويًا');
+      _showSnack(
+        tr('تمت قراءة رابط وليس باركود رقميًا؛ أدخل كود الصنف يدويًا'),
+      );
     } else {
       setState(() => nameController.text = raw);
-      _showSnack('تم ملء الاسم من الكود؛ راجع البيانات قبل الحفظ');
+      _showSnack(tr('تم ملء الاسم من الكود؛ راجع البيانات قبل الحفظ'));
     }
   }
 
@@ -530,7 +614,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           onChanged: (value) =>
                               setSheetState(() => query = value),
                           decoration: InputDecoration(
-                            hintText: 'بحث...',
+                            hintText: tr('بحث...'),
                             prefixIcon: const Icon(Icons.search_rounded),
                             filled: true,
                             fillColor: _canvas,
@@ -571,14 +655,16 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                                   Icons.add_circle_outline,
                                   color: _primary,
                                 ),
-                                title: Text('استخدام "$query"'),
-                                subtitle: const Text('إضافة قيمة جديدة'),
+                                title: Text(
+                                  trParams('استخدام "{p1}"', {'p1': query}),
+                                ),
+                                subtitle: Text(tr('إضافة قيمة جديدة')),
                                 onTap: () => closeSheet(query.trim()),
                               ),
                             if (filtered.isEmpty && query.trim().isEmpty)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.all(24),
-                                child: Text('لا توجد اختيارات محفوظة بعد'),
+                                child: Text(tr('لا توجد اختيارات محفوظة بعد')),
                               ),
                           ],
                         ),
@@ -654,11 +740,13 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
     String? Function(String?)? validator,
     bool selectAllOnce = false,
     Widget? suffix,
+    ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboard,
       validator: validator,
+      onChanged: onChanged,
       textInputAction: TextInputAction.next,
       onTap: () {
         if (selectAllOnce && !_skuSelectedOnce) {
@@ -760,16 +848,16 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
       child: Scaffold(
         backgroundColor: _canvas,
         appBar: AppBar(
-          title: const Column(
+          title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'إضافة صنف مخزني',
+                tr('إضافة صنف مخزني'),
                 style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
               ),
               SizedBox(height: 3),
               Text(
-                'أدخل بيانات الصنف لإضافته إلى المخزون',
+                tr('أدخل بيانات الصنف لإضافته إلى المخزون'),
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.normal,
@@ -786,7 +874,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: IconButton(
-                tooltip: 'مسح باركود',
+                tooltip: tr('مسح باركود'),
                 onPressed: loading ? null : _scanCode,
                 icon: const Icon(Icons.qr_code_scanner_rounded),
               ),
@@ -839,12 +927,12 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           ),
                         ),
                         const SizedBox(width: 13),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'بيانات صنف جديد',
+                                tr('بيانات صنف جديد'),
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w800,
@@ -853,7 +941,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                               ),
                               SizedBox(height: 4),
                               Text(
-                                'املأ الحقول المطلوبة ثم احفظ البيانات',
+                                tr('املأ الحقول المطلوبة ثم احفظ البيانات'),
                                 style: TextStyle(
                                   color: Color(0xFFDDEAFF),
                                   fontSize: 12,
@@ -876,17 +964,17 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                     ),
                   ),
                   _section(
-                    title: 'بيانات الصنف',
-                    subtitle: 'الاسم والكود والأسعار',
+                    title: tr('بيانات الصنف'),
+                    subtitle: tr('الاسم والكود والأسعار'),
                     icon: Icons.widgets_outlined,
                     children: [
                       _field(
                         controller: nameController,
-                        label: 'اسم الصنف',
-                        hint: 'اكتب اسم الصنف هنا',
+                        label: tr('اسم الصنف'),
+                        hint: tr('اكتب اسم الصنف هنا'),
                         icon: Icons.inventory_2_outlined,
                         validator: (v) => v == null || v.trim().isEmpty
-                            ? 'اسم الصنف مطلوب'
+                            ? tr('اسم الصنف مطلوب')
                             : null,
                       ),
                       _gap(),
@@ -896,13 +984,19 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           Expanded(
                             child: _field(
                               controller: skuController,
-                              label: 'كود الصنف (SKU)',
-                              hint: 'أرقام فقط',
+                              label: tr('كود الصنف (SKU)'),
+                              hint: tr('أرقام فقط'),
                               icon: Icons.qr_code_2_rounded,
                               keyboard: TextInputType.number,
                               selectAllOnce: true,
+                              onChanged: (value) {
+                                if (!_isApplyingCatalogProduct &&
+                                    value.trim().length >= 8) {
+                                  _applyProductByBarcode(value);
+                                }
+                              },
                               validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'الكود مطلوب'
+                                  ? tr('الكود مطلوب')
                                   : null,
                               suffix: generatingSku
                                   ? const Padding(
@@ -927,7 +1021,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                               borderRadius: BorderRadius.circular(15),
                             ),
                             child: IconButton(
-                              tooltip: 'توليد كود جديد',
+                              tooltip: tr('توليد كود جديد'),
                               onPressed: (loading || generatingSku)
                                   ? null
                                   : _fillNextSku,
@@ -943,7 +1037,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           Expanded(
                             child: _field(
                               controller: coastController,
-                              label: 'التكلفة',
+                              label: tr('التكلفة'),
                               hint: '0.00',
                               icon: Icons.payments_outlined,
                               keyboard: const TextInputType.numberWithOptions(
@@ -952,10 +1046,10 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                               validator: (v) {
                                 if (v == null || v.trim().isEmpty) return null;
                                 if (_number(v) < 0)
-                                  return 'لا يمكن أن تكون سالبة';
+                                  return tr('لا يمكن أن تكون سالبة');
                                 if (double.tryParse(v.replaceAll(',', '.')) ==
                                     null) {
-                                  return 'أدخل رقمًا صحيحًا';
+                                  return tr('أدخل رقمًا صحيحًا');
                                 }
                                 return null;
                               },
@@ -965,7 +1059,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           Expanded(
                             child: _field(
                               controller: priceController,
-                              label: 'سعر البيع',
+                              label: tr('سعر البيع'),
                               hint: '0.00',
                               icon: Icons.sell_outlined,
                               keyboard: const TextInputType.numberWithOptions(
@@ -973,14 +1067,14 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                               ),
                               validator: (v) {
                                 if (v == null || v.trim().isEmpty) {
-                                  return 'السعر مطلوب';
+                                  return tr('السعر مطلوب');
                                 }
                                 if (double.tryParse(v.replaceAll(',', '.')) ==
                                     null) {
-                                  return 'أدخل رقمًا صحيحًا';
+                                  return tr('أدخل رقمًا صحيحًا');
                                 }
                                 if (_number(v) < 0)
-                                  return 'لا يمكن أن يكون سالبًا';
+                                  return tr('لا يمكن أن يكون سالبًا');
                                 return null;
                               },
                             ),
@@ -990,8 +1084,8 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                     ],
                   ),
                   _section(
-                    title: 'المخزون والموقع',
-                    subtitle: 'الكمية ووحدة القياس ومكان التخزين',
+                    title: tr('المخزون والموقع'),
+                    subtitle: tr('الكمية ووحدة القياس ومكان التخزين'),
                     icon: Icons.warehouse_outlined,
                     children: [
                       Container(
@@ -1008,12 +1102,12 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                           children: [
                             const Icon(Icons.scale_outlined, color: _primary),
                             const SizedBox(width: 12),
-                            const Expanded(
+                            Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'صنف يباع بالوزن',
+                                    tr('صنف يباع بالوزن'),
                                     style: TextStyle(
                                       color: _ink,
                                       fontWeight: FontWeight.w700,
@@ -1021,7 +1115,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                                   ),
                                   SizedBox(height: 3),
                                   Text(
-                                    'لتحديد طبيعة الصنف عند قراءة الباركود',
+                                    tr('لتحديد طبيعة الصنف عند قراءة الباركود'),
                                     style: TextStyle(
                                       color: Color(0xFF8290A4),
                                       fontSize: 11,
@@ -1042,37 +1136,37 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                       _gap(),
                       _field(
                         controller: qtyController,
-                        label: 'الكمية الافتتاحية',
-                        hint: 'أدخل الكمية',
+                        label: tr('الكمية الافتتاحية'),
+                        hint: tr('أدخل الكمية'),
                         icon: Icons.numbers_rounded,
                         keyboard: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
                         validator: (v) {
                           if (v == null || v.trim().isEmpty) {
-                            return 'الكمية مطلوبة';
+                            return tr('الكمية مطلوبة');
                           }
                           if (double.tryParse(v.replaceAll(',', '.')) == null) {
-                            return 'أدخل كمية رقمية صحيحة';
+                            return tr('أدخل كمية رقمية صحيحة');
                           }
                           if (_number(v) < 0)
-                            return 'الكمية لا يمكن أن تكون سالبة';
+                            return tr('الكمية لا يمكن أن تكون سالبة');
                           return null;
                         },
                       ),
                       _gap(),
                       _field(
                         controller: unitController,
-                        label: 'وحدة القياس',
-                        hint: 'عدد، قطعة، كيلو، متر...',
+                        label: tr('وحدة القياس'),
+                        hint: tr('عدد، قطعة، كيلو، متر...'),
                         icon: Icons.straighten_rounded,
                         validator: (v) => v == null || v.trim().isEmpty
-                            ? 'وحدة القياس مطلوبة'
+                            ? tr('وحدة القياس مطلوبة')
                             : null,
                         suffix: IconButton(
-                          tooltip: 'اختيار وحدة',
+                          tooltip: tr('اختيار وحدة'),
                           onPressed: () => _showChoices(
-                            title: 'اختيار وحدة القياس',
+                            title: tr('اختيار وحدة القياس'),
                             values: units,
                             controller: unitController,
                             isUnit: true,
@@ -1083,16 +1177,16 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                       _gap(),
                       _field(
                         controller: locationController,
-                        label: 'الموقع / المخزن',
-                        hint: 'المستودع الرئيسي',
+                        label: tr('الموقع / المخزن'),
+                        hint: tr('المستودع الرئيسي'),
                         icon: Icons.location_on_outlined,
                         validator: (v) => v == null || v.trim().isEmpty
-                            ? 'الموقع مطلوب'
+                            ? tr('الموقع مطلوب')
                             : null,
                         suffix: IconButton(
-                          tooltip: 'اختيار موقع',
+                          tooltip: tr('اختيار موقع'),
                           onPressed: () => _showChoices(
-                            title: 'اختيار الموقع',
+                            title: tr('اختيار الموقع'),
                             values: locations,
                             controller: locationController,
                             isUnit: false,
@@ -1103,8 +1197,8 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                     ],
                   ),
                   _section(
-                    title: 'ملاحظات إضافية',
-                    subtitle: 'أي تفاصيل تحتاج الرجوع إليها لاحقًا',
+                    title: tr('ملاحظات إضافية'),
+                    subtitle: tr('أي تفاصيل تحتاج الرجوع إليها لاحقًا'),
                     icon: Icons.notes_rounded,
                     children: [
                       TextFormField(
@@ -1113,9 +1207,9 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                         maxLines: 5,
                         maxLength: 500,
                         decoration: _decoration(
-                          'ملاحظات',
+                          tr('ملاحظات'),
                           Icons.edit_note_rounded,
-                          hint: 'اكتب ملاحظات عن الصنف أو التخزين...',
+                          hint: tr('اكتب ملاحظات عن الصنف أو التخزين...'),
                         ),
                       ),
                     ],
@@ -1149,8 +1243,8 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                                 const SizedBox(width: 10),
                                 Text(
                                   widget.isFromInvoice
-                                      ? 'إضافة الصنف للفاتورة'
-                                      : 'حفظ الصنف',
+                                      ? tr('إضافة الصنف للفاتورة')
+                                      : tr('حفظ الصنف'),
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800,
@@ -1161,9 +1255,9 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Center(
+                  Center(
                     child: Text(
-                      'Servexia • إدارة مخزونك بسهولة',
+                      tr('Servexia • إدارة مخزونك بسهولة'),
                       style: TextStyle(color: Color(0xFF98A5B7), fontSize: 11),
                     ),
                   ),
@@ -1227,7 +1321,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
       debugPrint('خطأ أثناء قراءة الكود: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('حدث خطأ أثناء قراءة الكود')),
+          SnackBar(content: Text(tr('حدث خطأ أثناء قراءة الكود'))),
         );
       }
       isProcessing = false;
@@ -1239,7 +1333,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('مسح باركود / QR'),
+        title: Text(tr('مسح باركود / QR')),
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         actions: [
@@ -1247,7 +1341,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
             valueListenable: controller,
             builder: (context, state, child) {
               return IconButton(
-                tooltip: 'تشغيل / إيقاف الفلاش',
+                tooltip: tr('تشغيل / إيقاف الفلاش'),
                 onPressed: () => controller.toggleTorch(),
                 icon: Icon(
                   state.torchState == TorchState.on
@@ -1285,8 +1379,8 @@ class _QrScanScreenState extends State<QrScanScreen> {
                 color: Colors.black.withValues(alpha: .65),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Text(
-                'وجّه الكاميرا نحو باركود أو QR الخاص بالصنف',
+              child: Text(
+                tr('وجّه الكاميرا نحو باركود أو QR الخاص بالصنف'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white, fontSize: 14),
               ),

@@ -4,6 +4,7 @@ import 'package:maintenance/Store/order_details_screen.dart';
 import 'package:maintenance/Store/order_status_badge.dart';
 import 'package:maintenance/Store/store_order_model.dart';
 import 'package:maintenance/Store/store_order_service.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreOrdersScreen extends StatelessWidget {
   final String storeId;
@@ -16,7 +17,7 @@ class StoreOrdersScreen extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('طلبات المتجر')),
+      appBar: AppBar(title:  Text(tr('طلبات المتجر'))),
       body: FirestorePagination(
         query: orderService.getStoreOrdersQuery(storeId),
         limit: 2,
@@ -39,7 +40,7 @@ class StoreOrdersScreen extends StatelessWidget {
         ),
 
         // حالة عدم وجود طلبات
-        onEmpty: const Center(
+        onEmpty:  Center(
           child: Padding(
             padding: EdgeInsets.all(32),
             child: Column(
@@ -48,7 +49,7 @@ class StoreOrdersScreen extends StatelessWidget {
                 Icon(Icons.receipt_long_outlined, size: 64, color: Colors.grey),
                 SizedBox(height: 16),
                 Text(
-                  'لا توجد طلبات حالياً',
+                  tr('لا توجد طلبات حالياً'),
                   style: TextStyle(fontSize: 18, color: Colors.grey),
                 ),
               ],

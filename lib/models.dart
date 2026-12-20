@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// يدعم صيغ التاريخ القديمة (ISO String) وصيغة Firestore Timestamp.
 DateTime _parseFirestoreDate(Object? value, {DateTime? fallback}) {
@@ -234,7 +235,7 @@ class Installment {
       type: json['type'] as String? ?? '',
       value: (json['value'] as num?)?.toDouble() ?? 0.0,
       date: _parseFirestoreDate(json['date']),
-      status: json['status'] as String? ?? 'معلق',
+      status: json['status'] as String? ?? tr('معلق'),
     );
   }
 
@@ -282,9 +283,9 @@ class Installment {
 
   /// الحصول على نص الحالة بالعربية
   String get statusLabel {
-    if (isPaid) return 'مدفوع';
-    if (isOverdue) return 'متأخر';
-    return 'معلق';
+    if (isPaid) return tr('مدفوع');
+    if (isOverdue) return tr('متأخر');
+    return tr('معلق');
   }
 }
 
@@ -315,6 +316,18 @@ class Invoice {
   final bool showTax; // هل يظهر ضريبة الفاتورة في الفاتورة
   final DateTime createdAt;
   final String paymentMethod; // 'كاش', 'شيك', 'تحويل بنكي', إلخ
+
+  // بيانات التقسيط والزيادة المحفوظة مع الفاتورة
+  final double baseTotal;
+  final double installmentRate;
+  final double installmentFee;
+  final double finalTotal;
+  final double downPaymentPercent;
+  final double downPaymentAmount;
+  final double remainingAmount;
+  final int numberOfInstallments;
+  final int installmentPeriodDays;
+
   final String originalInvoiceId;
   final List<Installment> installments; // الأقساط (إذا كانت موجودة)
   final bool
@@ -335,6 +348,15 @@ class Invoice {
     required this.invoiceNumber,
     required this.createdAt,
     required this.paymentMethod,
+    this.baseTotal = 0.0,
+    this.installmentRate = 0.0,
+    this.installmentFee = 0.0,
+    this.finalTotal = 0.0,
+    this.downPaymentPercent = 0.0,
+    this.downPaymentAmount = 0.0,
+    this.remainingAmount = 0.0,
+    this.numberOfInstallments = 1,
+    this.installmentPeriodDays = 30,
     this.installments = const [],
     required this.thereIsReturn,
     required this.reInvoiceId,
@@ -390,7 +412,31 @@ class Invoice {
       date: _parseFirestoreDate(json['date']),
       invoiceNumber: json['invoiceNumber'] as String? ?? '',
       createdAt: _parseFirestoreDate(json['createdAt']),
-      paymentMethod: json['paymentMethod'] as String? ?? 'كاش',
+      paymentMethod: json['paymentMethod'] as String? ?? tr('كاش'),
+      baseTotal:
+          (json['baseTotal'] as num?)?.toDouble() ??
+          ((json['summary'] as Map<String, dynamic>?)?['total'] as num?)
+              ?.toDouble() ??
+          0.0,
+      installmentRate: (json['installmentRate'] as num?)?.toDouble() ?? 0.0,
+      installmentFee: (json['installmentFee'] as num?)?.toDouble() ?? 0.0,
+      finalTotal:
+          (json['finalTotal'] as num?)?.toDouble() ??
+          ((json['summary'] as Map<String, dynamic>?)?['total'] as num?)
+              ?.toDouble() ??
+          0.0,
+      downPaymentPercent:
+          (json['downPaymentPercent'] as num?)?.toDouble() ?? 0.0,
+      downPaymentAmount:
+          (json['downPaymentAmount'] as num?)?.toDouble() ??
+          (json['downPaymentValue'] as num?)?.toDouble() ??
+          0.0,
+      remainingAmount: (json['remainingAmount'] as num?)?.toDouble() ?? 0.0,
+      numberOfInstallments:
+          (json['numberOfInstallments'] as num?)?.toInt() ??
+          installments.length,
+      installmentPeriodDays:
+          (json['installmentPeriodDays'] as num?)?.toInt() ?? 30,
       installments: installments,
       thereIsReturn: json['thereIsReturn'] as bool? ?? false,
       reInvoiceId: json['reInvoiceId'] as String,
@@ -434,6 +480,15 @@ class Invoice {
           RegExp(r'(\d+)$').firstMatch(invoiceNumber.trim())?.group(1) ?? '',
       'createdAt': Timestamp.fromDate(createdAt),
       'paymentMethod': paymentMethod,
+      'baseTotal': baseTotal,
+      'installmentRate': installmentRate,
+      'installmentFee': installmentFee,
+      'finalTotal': finalTotal,
+      'downPaymentPercent': downPaymentPercent,
+      'downPaymentAmount': downPaymentAmount,
+      'remainingAmount': remainingAmount,
+      'numberOfInstallments': numberOfInstallments,
+      'installmentPeriodDays': installmentPeriodDays,
       'thereIsReturn': thereIsReturn,
       'reInvoiceId': reInvoiceId,
       'originalInvoiceId': originalInvoiceId,
@@ -460,6 +515,15 @@ class Invoice {
     String? invoiceNumber,
     DateTime? createdAt,
     String? paymentMethod,
+    double? baseTotal,
+    double? installmentRate,
+    double? installmentFee,
+    double? finalTotal,
+    double? downPaymentPercent,
+    double? downPaymentAmount,
+    double? remainingAmount,
+    int? numberOfInstallments,
+    int? installmentPeriodDays,
     List<Installment>? installments,
     String? returnType,
     String? originalInvoiceId,
@@ -477,6 +541,16 @@ class Invoice {
       invoiceNumber: invoiceNumber ?? this.invoiceNumber,
       createdAt: createdAt ?? this.createdAt,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      baseTotal: baseTotal ?? this.baseTotal,
+      installmentRate: installmentRate ?? this.installmentRate,
+      installmentFee: installmentFee ?? this.installmentFee,
+      finalTotal: finalTotal ?? this.finalTotal,
+      downPaymentPercent: downPaymentPercent ?? this.downPaymentPercent,
+      downPaymentAmount: downPaymentAmount ?? this.downPaymentAmount,
+      remainingAmount: remainingAmount ?? this.remainingAmount,
+      numberOfInstallments: numberOfInstallments ?? this.numberOfInstallments,
+      installmentPeriodDays:
+          installmentPeriodDays ?? this.installmentPeriodDays,
       installments: installments ?? this.installments,
       thereIsReturn: thereIsReturn,
       reInvoiceId: reInvoiceId,
@@ -509,15 +583,15 @@ class Invoice {
   bool get hasInstallments => installments.isNotEmpty;
 
   /// الحصول على اسم العميل أو النص الافتراضي
-  String get customerName => customer.name ?? 'عميل غير محدد';
+  String get customerName => customer.name ?? tr('عميل غير محدد');
 
-  String get customerId => customer.id ?? 'عميل غير محدد';
+  String get customerId => customer.id ?? tr('عميل غير محدد');
 
   /// الحصول على رقم الهاتف أو النص الافتراضي
-  String get customerPhone => customer.phone ?? 'لا يوجد';
+  String get customerPhone => customer.phone ?? tr('لا يوجد');
 
   /// الحصول على العنوان أو النص الافتراضي
-  String get customerAddress => customer.address ?? 'لا يوجد';
+  String get customerAddress => customer.address ?? tr('لا يوجد');
 
   /// حساب إجمالي الأقساط المدفوعة
   double get totalPaidInstallments {

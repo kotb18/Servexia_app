@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:maintenance/Store/store_home_screen.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StorePreviewScreen extends StatelessWidget {
   final String groupId;
@@ -15,7 +16,7 @@ class StorePreviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('معاينة المتجر'),
+        title:  Text(tr('معاينة المتجر')),
         centerTitle: true,
         backgroundColor: Colors.green,
 

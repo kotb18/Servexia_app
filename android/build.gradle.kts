@@ -17,6 +17,17 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
+// رفع compileSdk للـ plugins القديمة (زي rive_common)
+subprojects {
+    afterEvaluate {
+        extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.let { lib ->
+            if ((lib.compileSdk ?: 0) < 36) {
+                lib.compileSdk = 36
+            }
+        }
+    }
+}
+
 subprojects {
     project.evaluationDependsOn(":app")
 }

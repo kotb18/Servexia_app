@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class SettingsGroups extends StatefulWidget {
   const SettingsGroups({super.key});
@@ -14,7 +15,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('اعدادات التطبيق')),
+      appBar: AppBar(title: Text(tr('اعدادات التطبيق'))),
       body: Column(
         children: [
           Padding(
@@ -44,13 +45,13 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'فترة السماح',
+                        tr('فترة السماح'),
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        'تعديل موعد انتهاء اشتراك مالك المجموعة',
+                        tr('تعديل موعد انتهاء اشتراك مالك المجموعة'),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -63,7 +64,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
 
                 // زر التعديل
                 IconButton.filled(
-                  tooltip: 'تعديل فترة السماح',
+                  tooltip: tr('تعديل فترة السماح'),
                   onPressed: () {
                     _adjustingGracePeriod();
                   },
@@ -94,7 +95,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم يتم العثور على بيانات المستخدم')),
+         SnackBar(content: Text(tr('لم يتم العثور على بيانات المستخدم'))),
       );
 
       return;
@@ -106,8 +107,8 @@ class _SettingsGroupsState extends State<SettingsGroups> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text(
-                'تعديل موعد انتهاء الاشتراك',
+              title:  Text(
+                tr('تعديل موعد انتهاء الاشتراك'),
                 // textDirection: TextDirection.rtl,
               ),
 
@@ -149,7 +150,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                   onPressed: () {
                     Navigator.pop(dialogContext);
                   },
-                  child: const Text('إلغاء'),
+                  child:  Text(tr('إلغاء')),
                 ),
 
                 FilledButton(
@@ -173,9 +174,9 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                             Navigator.pop(dialogContext);
 
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
+                               SnackBar(
                                 content: Text(
-                                  'تم تعديل موعد انتهاء الاشتراك بنجاح',
+                                  tr('تم تعديل موعد انتهاء الاشتراك بنجاح'),
                                 ),
                               ),
                             );
@@ -183,11 +184,11 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                             if (!dialogContext.mounted) return;
 
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('حدث خطأ: $e')),
+                              SnackBar(content: Text(trParams('حدث خطأ: {p1}', {'p1': e}))),
                             );
                           }
                         },
-                  child: const Text('حفظ'),
+                  child:  Text(tr('حفظ')),
                 ),
               ],
             );

@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:maintenance/Store/store_erp_service.dart';
 import 'package:maintenance/Store/store_order_model.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreOrderService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -33,7 +35,7 @@ class StoreOrderService {
       statusHistory: [
         OrderStatusUpdate(
           status: OrderStatus.pending,
-          note: 'تم إنشاء الطلب',
+          note: tr('تم إنشاء الطلب'),
           timestamp: DateTime.now(),
         ),
       ],
@@ -44,7 +46,9 @@ class StoreOrderService {
         .collection('items')
         .add(orderWithNumber.toMap());
 
-    // TODO: Cloud Function يخصم الكمية من المخزون وينشئ فاتورة في ERP
+    // [إصلاح P1-5]: لم يعد هناك TODO معلّق — التكامل المحاسبي (خصم
+    // المخزون + فاتورة ERP + قيد البيع) يُنفّذ تلقائياً عند تأكيد الطلب
+    // أو تحول الدفع إلى مدفوع عبر [StoreErpService] من updateOrderStatus.
 
     return orderWithNumber;
   }
@@ -125,6 +129,13 @@ class StoreOrderService {
   }
 
   // تحديث حالة الطلب
+  // [إصلاح P1 — تقرير المراجعة الثانية]: كان تحديث الحالة يسبق تنفيذ
+  // ERP، فإذا فشل التكامل ظهر الطلب "منفذاً" بلا مخزون أو إيراد،
+  // وكان الفشل مجرد print. الآن:
+  //  - إذا كانت الحالة الجديدة تستوجب تنفيذ ERP: التنفيذ (خصم المخزون
+  //    + الفاتورة + القيد) **وتحديث الحالة معاً** داخل معاملة واحدة —
+  //    أو لا شيء. عند الفشل: لا تتحول الحالة، ويُوسم الطلب erpStatus
+  //    = failed مع آخر خطأ (يظهر في شاشة فحص الاتساق مع زر إعادة معالجة).
   Future<void> updateOrderStatus(
     String storeId,
     String orderId,
@@ -168,6 +179,29 @@ class StoreOrderService {
         break;
     }
 
-    await _orders.doc(storeId).collection('items').doc(orderId).update(updates);
+    // هل تستوجب الحالة الجديدة تنفيذ ERP محاسبي؟
+    final willFulfill = (order.linkedInvoiceId ?? '').isEmpty &&
+        StoreErpService.wouldFulfill(order, newStatus);
+
+    if (!willFulfill) {
+      // تغيير حالة عادي لا يمس الدفاتر
+      await _orders.doc(storeId).collection('items').doc(orderId).update(updates);
+      return;
+    }
+
+    // [إصلاح P1] تنفيذ ERP وتحديث الحالة داخل معاملة واحدة —
+    // النجاح: الحالة + المخزون + الفاتورة + القيد + التدقيق معاً.
+    try {
+      await StoreErpService.fulfillOrder(
+        groupId: storeId,
+        order: order,
+        statusUpdate: updates,
+      );
+    } catch (e) {
+      // الفشل: الحالة لم تتغير، والطلب موسم صراحة بفشل التنفيذ
+      // (erpStatus = failed) مع آخر خطأ — يُعالج من شاشة فحص الاتساق.
+      await StoreErpService.markErpFailed(storeId, orderId, e);
+      rethrow;
+    }
   }
 }

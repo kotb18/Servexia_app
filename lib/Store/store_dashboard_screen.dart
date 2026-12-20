@@ -5,6 +5,7 @@ import 'package:maintenance/Store/store_model.dart';
 import 'package:maintenance/Store/store_service.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreDashboardScreen extends StatefulWidget {
   final String groupId;
@@ -85,7 +86,7 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('لوحة تحكم المتجر')),
+      appBar: AppBar(title:  Text(tr('لوحة تحكم المتجر'))),
       body: StreamBuilder<StoreModel?>(
         stream: StoreService().getMerchantStore(widget.groupId),
         builder: (context, snapshot) {
@@ -112,8 +113,8 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
         children: [
           const Icon(Icons.store_outlined, size: 80, color: Colors.grey),
           const SizedBox(height: 16),
-          const Text(
-            'لم تقم بإنشاء متجر بعد',
+           Text(
+            tr('لم تقم بإنشاء متجر بعد'),
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 24),
@@ -122,7 +123,7 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
               '/store-dashboard/${Uri.encodeComponent(groupId)}/setup?isFromSettings=false',
             ),
             icon: const Icon(Icons.add),
-            label: const Text('إنشاء متجر جديد'),
+            label:  Text(tr('إنشاء متجر جديد')),
           ),
         ],
       ),
@@ -178,7 +179,7 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
                             /*     const SizedBox(height: 4),
                             SelectableText(
                               store.storeSlug.isNotEmpty
-                                  ? 'رابط المتجر: ${store.storeSlug}'
+                                  ? trParams('رابط المتجر: {p1}', {'p1': store.storeSlug})
                                   : 'لم يتم تعيين رابط المتجر بعد',
                               style: const TextStyle(
                                 color: Colors.blue,
@@ -210,14 +211,14 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
           Row(
             children: [
               _buildStatCard(
-                'الطلبات الجديدة',
+                tr('الطلبات الجديدة'),
                 isLoadingStats ? '...' : '$newOrdersCount',
                 Icons.shopping_bag,
                 Colors.orange,
               ),
               const SizedBox(width: 12),
               _buildStatCard(
-                'إجمالي المبيعات',
+                tr('إجمالي المبيعات'),
                 isLoadingStats ? '...' : '${totalSales.toStringAsFixed(2)} ',
                 Icons.attach_money,
                 Colors.green,
@@ -227,32 +228,32 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
           const SizedBox(height: 24),
 
           // الخيارات
-          const Text(
-            'إدارة المتجر',
+           Text(
+            tr('إدارة المتجر'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
 
           _buildMenuItem(
             icon: Icons.inventory_2,
-            title: 'اختيار المنتجات من المخزون',
-            subtitle: 'اختر الأصناف التي تريد عرضها في المتجر',
+            title: tr('اختيار المنتجات من المخزون'),
+            subtitle: tr('اختر الأصناف التي تريد عرضها في المتجر'),
             onTap: () => context.push(
               '/store-dashboard/${Uri.encodeComponent(store.id)}/products',
             ),
           ),
           _buildMenuItem(
             icon: Icons.receipt_long,
-            title: 'الطلبات',
-            subtitle: 'إدارة طلبات العملاء',
+            title: tr('الطلبات'),
+            subtitle: tr('إدارة طلبات العملاء'),
             onTap: () => context.push(
               '/store-dashboard/${Uri.encodeComponent(store.id)}/orders',
             ),
           ),
           _buildMenuItem(
             icon: Icons.settings,
-            title: 'إعدادات المتجر',
-            subtitle: 'تخصيص المظهر والمعلومات',
+            title: tr('إعدادات المتجر'),
+            subtitle: tr('تخصيص المظهر والمعلومات'),
             onTap: () {
               // TODO: شاشة الإعدادات
               context.push(
@@ -262,8 +263,8 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
           ),
           _buildMenuItem(
             icon: Icons.visibility,
-            title: 'معاينة المتجر',
-            subtitle: 'شوف متجرك زي ما العميل بيشوفه',
+            title: tr('معاينة المتجر'),
+            subtitle: tr('شوف متجرك زي ما العميل بيشوفه'),
             onTap: () => context.push(
               Uri(
                 path:

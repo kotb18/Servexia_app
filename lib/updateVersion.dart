@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class Updateversion extends StatefulWidget {
   const Updateversion({super.key, required this.storeLink});
@@ -14,7 +15,7 @@ class Updateversion extends StatefulWidget {
 class _UpdateversionState extends State<Updateversion> {
   final bool forceUpdate = true;
   final String message =
-      'هناك تحديث متاح للتطبيق. يرجى التحديث للحصول على المزايا الأخيرة.';
+      tr('هناك تحديث متاح للتطبيق. يرجى التحديث للحصول على المزايا الأخيرة.');
 
   Future<void> _showUpdateDialog() async {
     await showDialog(
@@ -27,8 +28,8 @@ class _UpdateversionState extends State<Updateversion> {
             exit(0);
           },
           child: AlertDialog(
-            title: const Text(
-              'تحديث متوفر',
+            title:  Text(
+              tr('تحديث متوفر'),
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             content: Text(message),
@@ -40,12 +41,12 @@ class _UpdateversionState extends State<Updateversion> {
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   }
                 },
-                child: const Text('تحديث الآن'),
+                child:  Text(tr('تحديث الآن')),
               ),
               if (!forceUpdate)
                 TextButton(
                   onPressed: () => exit(0),
-                  child: const Text('لاحقاً'),
+                  child:  Text(tr('لاحقاً')),
                 ),
             ],
           ),

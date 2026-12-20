@@ -1,11 +1,9 @@
 import 'dart:convert';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class _PendingNotification {
   const _PendingNotification({
@@ -68,6 +66,8 @@ class _NotificationpageState extends State<Notificationpage> {
     _loadNotifications();
   }
 
+  // ───────────────────────── Data layer (unchanged logic) ─────────────────
+
   Future<void> _loadNotifications() async {
     List<_PendingNotification>? localNotifications;
     try {
@@ -91,8 +91,7 @@ class _NotificationpageState extends State<Notificationpage> {
       debugPrint('Local notifications read failed: $error');
     }
 
-    // المحلية لها الأولوية. نستخدم Firestore فقط عند عدم وجود بيانات محلية
-    // أو عند فشل/تعذر قراءة التخزين المحلي.
+    // المحلية لها الأولوية. نستخدم Firestore فقط عند عدم وجود بيانات محلية.
     if (localNotifications != null && localNotifications.isNotEmpty) {
       _replaceNotifications(localNotifications);
       return;
@@ -103,7 +102,7 @@ class _NotificationpageState extends State<Notificationpage> {
       await _saveLocal(remote);
       _replaceNotifications(remote);
     } catch (error) {
-      _setStorageMessage('تعذر تحميل الإشعارات من الهاتف أو Firestore');
+      _setStorageMessage(tr('تعذر تحميل الإشعارات من الهاتف أو Firestore'));
       debugPrint('Firestore notifications read failed: $error');
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -140,7 +139,7 @@ class _NotificationpageState extends State<Notificationpage> {
       notifications.map((item) => item.toJson()).toList(),
     );
     final saved = await preferences.setString(_localStorageKey, encoded);
-    if (!saved) throw Exception('تعذر حفظ الإشعارات محلياً');
+    if (!saved) throw Exception(tr('تعذر حفظ الإشعارات محلياً'));
   }
 
   void _replaceNotifications(List<_PendingNotification> notifications) {
@@ -170,7 +169,6 @@ class _NotificationpageState extends State<Notificationpage> {
     );
     final updated = [..._pendingNotifications, notification];
 
-    // الحفظ المحلي أولاً حتى لا تضيع القائمة عند انقطاع الإنترنت.
     try {
       await _saveLocal(updated);
       if (mounted) {
@@ -180,11 +178,10 @@ class _NotificationpageState extends State<Notificationpage> {
         });
       }
     } catch (error) {
-      _showMessage('تعذر حفظ الإشعار على الهاتف: $error');
+      _showMessage(trParams('تعذر حفظ الإشعار على الهاتف: {p1}', {'p1': error}), isError: true);
       return;
     }
 
-    // فشل Firestore لا يلغي الحفظ المحلي؛ تتم المحاولة مرة أخرى لاحقاً.
     try {
       await _firestore
           .collection(_firestoreCollection)
@@ -195,7 +192,10 @@ class _NotificationpageState extends State<Notificationpage> {
             'createdAt': Timestamp.fromDate(notification.createdAt),
           });
     } catch (error) {
-      _showMessage('تم الحفظ محلياً، لكن تعذر الحفظ في Firestore');
+      _showMessage(
+        tr('تم الحفظ محلياً، لكن تعذر الحفظ في Firestore'),
+        isError: true,
+      );
       debugPrint('Firestore notification write failed: $error');
     }
   }
@@ -216,7 +216,7 @@ class _NotificationpageState extends State<Notificationpage> {
         });
       }
     } catch (error) {
-      _showMessage('تعذر حذف الإشعار محلياً: $error');
+      _showMessage(trParams('تعذر حذف الإشعار محلياً: {p1}', {'p1': error}), isError: true);
       return;
     }
 
@@ -226,13 +226,43 @@ class _NotificationpageState extends State<Notificationpage> {
           .doc(notification.id)
           .delete();
     } catch (error) {
-      _showMessage('حُذف محلياً، لكن تعذر حذفه من Firestore');
+      _showMessage(tr('حُذف محلياً، لكن تعذر حذفه من Firestore'), isError: true);
       debugPrint('Firestore notification delete failed: $error');
     }
   }
 
+  Future<bool> _confirmDelete() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          icon: const Icon(Icons.delete_outline),
+          title:  Text(tr('حذف الإشعار')),
+          content:  Text(tr('هل تريد حذف هذا الإشعار من القائمة؟')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child:  Text(tr('إلغاء')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child:  Text(tr('حذف')),
+            ),
+          ],
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
   void _selectNotification(_PendingNotification notification) {
     setState(() {
+      // الضغط مرة ثانية يلغي التحديد
+      if (_selectedNotificationId == notification.id) {
+        _clearSelection();
+        return;
+      }
       _selectedNotificationId = notification.id;
       _notTitle
         ..text = notification.title
@@ -245,6 +275,12 @@ class _NotificationpageState extends State<Notificationpage> {
     });
   }
 
+  void _clearSelection() {
+    _selectedNotificationId = null;
+    _notTitle.clear();
+    _notBody.clear();
+  }
+
   _PendingNotification? get _selectedNotification {
     for (final notification in _pendingNotifications) {
       if (notification.id == _selectedNotificationId) return notification;
@@ -252,58 +288,99 @@ class _NotificationpageState extends State<Notificationpage> {
     return null;
   }
 
+  // ───────────────────────── Actions ──────────────────────────────────────
+
   void _handleAddNotification() {
     final titleController = TextEditingController();
     final bodyController = TextEditingController();
+    final sheetFormKey = GlobalKey<FormState>();
 
     showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 16,
-          bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('إضافة إشعار إلى القائمة'),
-            const SizedBox(height: 16),
-            _textField(titleController, 'العنوان', 'اكتب عنوان الرسالة'),
-            const SizedBox(height: 16),
-            _textField(bodyController, 'الرسالة', 'اكتب الرسالة هنا'),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 4,
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+          ),
+          child: Form(
+            key: sheetFormKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ElevatedButton(
-                  onPressed: () async {
-                    final title = titleController.text.trim();
-                    final body = bodyController.text.trim();
-                    if (title.isEmpty || body.isEmpty) {
-                      _showMessage('من فضلك أدخل العنوان والرسالة');
-                      return;
-                    }
-                    // نعيد البيانات فقط. الحفظ و setState يتمان بعد إغلاق
-                    // الـ BottomSheet حتى لا يحدث تعارض في build scope.
-                    Navigator.pop(sheetContext, <String>[title, body]);
-                  },
-                  child: const Text('إضافة'),
+                Text(
+                  tr('إضافة إشعار إلى القائمة'),
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(sheetContext),
-                  child: const Text('إلغاء'),
+                const SizedBox(height: 4),
+                Text(
+                  tr('سيُحفظ الإشعار ويمكنك إعادة إرساله في أي وقت'),
+                  style: Theme.of(sheetContext).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                _textField(
+                  titleController,
+                  tr('العنوان'),
+                  tr('اكتب عنوان الرسالة'),
+                  icon: Icons.title_rounded,
+                  maxLength: 60,
+                ),
+                const SizedBox(height: 14),
+                _textField(
+                  bodyController,
+                  tr('الرسالة'),
+                  tr('اكتب الرسالة هنا'),
+                  icon: Icons.notes_rounded,
+                  maxLines: 4,
+                  maxLength: 200,
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: _buttonStyle(),
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child:  Text(tr('إلغاء')),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        style: _buttonStyle(),
+                        icon: const Icon(Icons.add_rounded),
+                        label:  Text(tr('إضافة')),
+                        onPressed: () {
+                          if (!sheetFormKey.currentState!.validate()) return;
+                          Navigator.pop(sheetContext, <String>[
+                            titleController.text.trim(),
+                            bodyController.text.trim(),
+                          ]);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 40),
-          ],
+          ),
         ),
       ),
     ).then((result) async {
-      // ننتظر اكتمال إزالة الـ BottomSheet قبل تحديث الصفحة الأب.
       if (result != null && result.length == 2 && mounted) {
         await Future<void>.delayed(Duration.zero);
         if (mounted) await _addNotification(result[0], result[1]);
@@ -314,11 +391,9 @@ class _NotificationpageState extends State<Notificationpage> {
   }
 
   Future<void> _sendNotifications() async {
-    // await FirebaseMessaging.instance.subscribeToTopic('mainAdmin0');
     final selectedNotification = _selectedNotification;
-    if (selectedNotification == null &&
-        (_notTitle.text.trim().isEmpty || _notBody.text.trim().isEmpty)) {
-      if (!_formKey.currentState!.validate()) return;
+    if (selectedNotification == null && !_formKey.currentState!.validate()) {
+      return;
     }
 
     final notificationToSend =
@@ -333,25 +408,62 @@ class _NotificationpageState extends State<Notificationpage> {
     setState(() => _isSending = true);
     try {
       await sendTopicNotification(
-        topic: 'mainAdmin',
         title: notificationToSend.title,
         body: notificationToSend.body,
       );
-
       if (!mounted) return;
-      _showMessage('تم إرسال الإشعار المحدد، وما زال محفوظاً لإعادة إرساله');
+      _showMessage(
+        selectedNotification != null
+            ? tr('تم إرسال الإشعار، وما زال محفوظاً لإعادة إرساله')
+            : tr('تم إرسال الإشعار بنجاح'),
+      );
     } catch (error) {
-      _showMessage('تعذر إرسال الإشعارات، وبقيت محفوظة محلياً: $error');
+      _showMessage(trParams('تعذر إرسال الإشعار: {p1}', {'p1': error}), isError: true);
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
+    final scheme = Theme.of(context).colorScheme;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: isError
+              ? scheme.errorContainer
+              : scheme.inverseSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          content: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Row(
+              children: [
+                Icon(
+                  isError ? Icons.error_outline : Icons.check_circle_outline,
+                  color: isError
+                      ? scheme.onErrorContainer
+                      : scheme.onInverseSurface,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      color: isError
+                          ? scheme.onErrorContainer
+                          : scheme.onInverseSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
   }
 
   @override
@@ -361,115 +473,41 @@ class _NotificationpageState extends State<Notificationpage> {
     super.dispose();
   }
 
+  // ───────────────────────── UI ───────────────────────────────────────────
+
+  ButtonStyle _buttonStyle() => FilledButton.styleFrom(
+    minimumSize: const Size.fromHeight(52),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: _isLoading ? null : _handleAddNotification,
-        child: const Icon(Icons.add),
-      ),
-      appBar: AppBar(title: const Text('إرسال إشعارات إلى المستخدمين')),
-      backgroundColor: const Color.fromARGB(255, 232, 229, 220),
-      body: Form(
-        key: _formKey,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
+    final scheme = Theme.of(context).colorScheme;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: scheme.surface,
+        appBar: AppBar(
+          centerTitle: true,
+          title:  Text(tr('إرسال إشعارات')),
+          backgroundColor: scheme.surface,
+          scrolledUnderElevation: 0,
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _isLoading ? null : _handleAddNotification,
+          icon: const Icon(Icons.add_rounded),
+          label:  Text(tr('إشعار جديد')),
+        ),
+        body: GestureDetector(
+          onTap: () => FocusScope.of(context).unfocus(),
+          behavior: HitTestBehavior.translucent,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Center(
-                child: Text(
-                  'الإشعارات',
-                  style: TextStyle(
-                    fontSize: 20,
-                    color: Color.fromARGB(255, 6, 80, 208),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              _textField(_notTitle, 'العنوان', 'اكتب عنوان الرسالة'),
-              const SizedBox(height: 20),
-              _textField(_notBody, 'الرسالة', 'اكتب الرسالة هنا'),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: _isLoading || _isSending ? null : _sendNotifications,
-                icon: _isSending
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send),
-                label: Text(_isSending ? 'جارٍ الإرسال...' : 'إرسال'),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'الإشعارات الجاهزة للإرسال (${_pendingNotifications.length})',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              if (_storageMessage != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _storageMessage!,
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: _isLoading
-                    ? const Center(child: CircularProgressIndicator())
-                    : _pendingNotifications.isEmpty
-                    ? const Center(child: Text('لا توجد إشعارات مضافة حالياً'))
-                    : ListView.separated(
-                        itemCount: _pendingNotifications.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final notification = _pendingNotifications[index];
-                          return Card(
-                            child: ListTile(
-                              selected:
-                                  notification.id == _selectedNotificationId,
-                              selectedTileColor: Theme.of(
-                                context,
-                              ).colorScheme.primaryContainer,
-                              onTap: _isSending
-                                  ? null
-                                  : () => _selectNotification(notification),
-                              leading: CircleAvatar(
-                                child: Text('${index + 1}'),
-                              ),
-                              title: Text(
-                                notification.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                notification.body,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: IconButton(
-                                tooltip: 'حذف الإشعار',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: _isSending
-                                    ? null
-                                    : () => _deleteNotification(index),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
+              _buildComposer(scheme),
+              _buildListHeader(scheme),
+              if (_storageMessage != null) _buildStorageBanner(scheme),
+              Expanded(child: _buildList(scheme)),
             ],
           ),
         ),
@@ -477,205 +515,361 @@ class _NotificationpageState extends State<Notificationpage> {
     );
   }
 
+  Widget _buildComposer(ColorScheme scheme) {
+    final isEditing = _selectedNotificationId != null;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: scheme.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.notifications_active_outlined,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEditing ? tr('إشعار محدد من القائمة') : tr('رسالة جديدة'),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        tr('تصل لجميع المستخدمين المشتركين'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isEditing)
+                  IconButton(
+                    tooltip: tr('إلغاء التحديد'),
+                    onPressed: _isSending
+                        ? null
+                        : () => setState(_clearSelection),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _textField(
+              _notTitle,
+              tr('العنوان'),
+              tr('اكتب عنوان الرسالة'),
+              icon: Icons.title_rounded,
+            ),
+            const SizedBox(height: 12),
+            _textField(
+              _notBody,
+              tr('الرسالة'),
+              tr('اكتب الرسالة هنا'),
+              icon: Icons.notes_rounded,
+              maxLines: 3,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: _buttonStyle(),
+              onPressed: _isLoading || _isSending ? null : _sendNotifications,
+              icon: _isSending
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_rounded),
+              label: Text(_isSending ? tr('جارٍ الإرسال...') : tr('إرسال الآن')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListHeader(ColorScheme scheme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      child: Row(
+        children: [
+          Text(
+            tr('الإشعارات الجاهزة'),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              '${_pendingNotifications.length}',
+              style: TextStyle(
+                color: scheme.onSecondaryContainer,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStorageBanner(ColorScheme scheme) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, color: scheme.onErrorContainer),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _storageMessage!,
+              style: TextStyle(color: scheme.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList(ColorScheme scheme) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_pendingNotifications.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inbox_outlined, size: 64, color: scheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              tr('لا توجد إشعارات مضافة حالياً'),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              tr('اضغط على "إشعار جديد" لإضافة أول إشعار'),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.outline),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      itemCount: _pendingNotifications.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final notification = _pendingNotifications[index];
+        final selected = notification.id == _selectedNotificationId;
+
+        return Dismissible(
+          key: ValueKey(notification.id),
+          direction: _isSending
+              ? DismissDirection.none
+              : DismissDirection.horizontal,
+          confirmDismiss: (_) => _confirmDelete(),
+          onDismissed: (_) {
+            final i = _pendingNotifications.indexWhere(
+              (n) => n.id == notification.id,
+            );
+            if (i != -1) _deleteNotification(i);
+          },
+          background: _dismissBackground(scheme, Alignment.centerRight),
+          secondaryBackground: _dismissBackground(scheme, Alignment.centerLeft),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected
+                    ? scheme.primary
+                    : scheme.outlineVariant.withOpacity(0.5),
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _isSending
+                    ? null
+                    : () => _selectNotification(notification),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: selected
+                            ? scheme.primary
+                            : scheme.secondaryContainer,
+                        foregroundColor: selected
+                            ? scheme.onPrimary
+                            : scheme.onSecondaryContainer,
+                        child: selected
+                            ? const Icon(Icons.check_rounded, size: 20)
+                            : Text('${index + 1}'),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              notification.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              notification.body,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: tr('حذف الإشعار'),
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: scheme.error,
+                        ),
+                        onPressed: _isSending
+                            ? null
+                            : () async {
+                                if (await _confirmDelete()) {
+                                  final i = _pendingNotifications.indexWhere(
+                                    (n) => n.id == notification.id,
+                                  );
+                                  if (i != -1) await _deleteNotification(i);
+                                }
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _dismissBackground(ColorScheme scheme, Alignment alignment) {
+    return Container(
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Icon(Icons.delete_rounded, color: scheme.onErrorContainer),
+    );
+  }
+
   Widget _textField(
     TextEditingController controller,
     String label,
-    String hint,
-  ) {
+    String hint, {
+    IconData icon = Icons.message_outlined,
+    int maxLines = 1,
+    int? maxLength,
+  }) {
     return TextFormField(
       controller: controller,
       textDirection: TextDirection.rtl,
+      maxLines: maxLines,
+      minLines: 1,
+      maxLength: maxLength,
+      textInputAction: maxLines == 1
+          ? TextInputAction.next
+          : TextInputAction.newline,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        prefixIcon: const Icon(Icons.message_outlined),
+        prefixIcon: Icon(icon),
         filled: true,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 18,
+          horizontal: 16,
+          vertical: 16,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(
+            color: Theme.of(context).colorScheme.primary,
+            width: 1.5,
+          ),
+        ),
       ),
-      validator: (value) => value == null || value.trim().isEmpty
-          ? 'من فضلك أدخل العنوان والرسالة'
-          : null,
+      validator: (value) =>
+          value == null || value.trim().isEmpty ? tr('هذا الحقل مطلوب') : null,
     );
   }
 
-  // انقل هذا المنطق إلى Backend/Cloud Function قبل نشر التطبيق.
-  Future<String> getAccessToken() async {
-    const serviceAccount = {
-      "client_email":
-          "firebase-adminsdk-fbsvc@maintenance-b7282.iam.gserviceaccount.com",
-      "private_key":
-          "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC9cKtKpsZcrdxM\nq1nXAX9lK64kvOk2r8SELU2IghVhInV7aPDruKyUbM0Fr2hyrEBKw+QgFHg7W4GR\nSstTirBrAelDWTVI2ARhnkNuHfPyAQMQni918S4tbqTB4On0ZqiSiQ7lit134tQF\n7bQ5FzbG9RkTA58nn0NpcZtA0dUc8HisY9yLma5IjixAlSJv87iDBXb+CYt0V/+T\nAL+Fm1soZ267Y6dXORL4bJYqmFcwEctJiAsYqSTgkiBdOulYV29ZFCq9C3JXtA4/\nHGW8xq976gaykoVQ2vzyReYNR8fIizRk/mWY/auF763MhSdKFpFSnTWvDm9lFRSQ\nAwiPLGcpAgMBAAECggEAHRaCxriq9qofjIo3BkONmyxE1hFHwgTlKOKH6DEJNVwE\nLAnmDFvT7Ap0xK21XP5D9Pb1PVPHTl3znCqe49oE0rl9ZsD45JF+wrp5YhwpS/yJ\nyvBvGy4ISCOYGsj9Q3DL64wuBGL5NKJYqfxg0u9UkuIpknjY5E2ZHUS7cQ2HKqUi\nQgVbKd+Vx2qy2AjVyp3L+3CoJ3PslTE7NvsS9uT2+1T/LDbizN2ufGK4OyDmg4Wc\n/y1qP/MYHQa+pM+lsO7i+0OLuV5EDVBUB4OT/nVwY6HYm2lzgr21/UUztmCNYQ8Z\nyfOGXH4uQYcXJX0U/VLXRzbrBbUpnWAMlochXyYLsQKBgQDlrNOebzmGkMsIOVj8\ngDmFYa/cn/4Wlemk/Fv7dkKVVIa6CShdowLXAC6n2FvnMKpsC83tYRe8FmwKCLbh\nrEtPKCvuf36cvpmkef/8jjmLc7yoVW7qCFNGHdxrW6nKbeqyB72tDoTXFvgXOaNl\nIxYzTr2B3jNp6QOYNTeSLLuTJQKBgQDTJ0Jd7httA/40hR5wYxTgi/ymjNoTvK1i\nFniNkaAb4fjPU4Sa1mqBAuvfQ8hxASfpgumgasg6+DlG9O5n+NxToFhfuyV2STz6\nHncds4OHRUCExXDEahrdS4qaLGhx+siHoQQqljYbmIbffqbG5jX0FSr4+HXj6nw7\nV2sf7uiGtQKBgEvRC2JnkPPM5FjopWlk4pgXMTiBUB0gi6o87BhMZ5pn9rl+wGZ4\noz1aAAzELUJaHEfida4AuRcLx8pgKg7BE3Mj7ayjRaZ0fL+AznIOeQyBvitLWHvF\nF8gzn0mJTrlWI311dLWl71AZcvgnvLpsJK33NjOiqBI0K02Zc6i7P4hJAoGAeNwX\n2LvZZuTKNDWd3qZX5M87pfkpOfLdKy/BgQbBpjQJvmIHnLjt7TpG2Fxr9oK63aXZ\nI8D7KwW5gyve6hQ/yH4XF3R/VN1G0cNuWsnNlzfEXjrE+SfiiJgclXKltdfdwAQh\n5l5kShdb28EapO5QI42aMzfEAtjMkwrOflC5N6ECgYAJBqWDPTuQJR6lG8LC2fNQ\nODtFJGGhxk/YA7JI4JWjE7RimVT7rphnoSMqUusQiis4UkvP4zGYWda5Bq170J25\nzannFLP/fTkPL8gDWOHOFTqU93VSmqVHAKVQbllXcuVHgehfv5zct9KoVAXoQONG\nKYjV1i62aKLsRCFtlC35Rg==\n-----END PRIVATE KEY-----\n",
-      "token_uri": "https://oauth2.googleapis.com/token",
-    };
-
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final jwt = JWT({
-      "iss": serviceAccount['client_email'],
-      "scope": "https://www.googleapis.com/auth/firebase.messaging",
-      "aud": serviceAccount['token_uri'],
-      "iat": now,
-      "exp": now + 3600,
-    });
-
-    final signedJwt = jwt.sign(
-      RSAPrivateKey(serviceAccount['private_key']!),
-      algorithm: JWTAlgorithm.RS256,
-    );
-
-    final response = await http.post(
-      Uri.parse(serviceAccount['token_uri']!),
-      headers: {"Content-Type": "application/x-www-form-urlencoded"},
-      body: {
-        "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        "assertion": signedJwt,
-      },
-    );
-
-    final data = jsonDecode(response.body);
-    if (data['access_token'] == null) {
-      throw Exception("Failed to get access token: ${response.body}");
-    }
-    return data['access_token'];
-  }
+  // ───────────────────────── Cloud Function ───────────────────────────────
+  //
+  // الإرسال يتم من السيرفر عبر Cloud Function، فلا يوجد أي مفتاح داخل التطبيق.
 
   Future<void> sendTopicNotification({
-    required String topic,
     required String title,
     required String body,
   }) async {
-    print(
-      "Sending notification to topic: $topic with title: $title and body: $body",
-    );
-
-    String? accessToken;
-
     try {
-      accessToken = await getAccessToken();
-    } catch (e) {
-      print("❌ Failed to get access token: $e");
-      return;
-    }
-
-    // لو getAccessToken رجع null أو فاضي
-    if (accessToken.trim().isEmpty) {
-      print("❌ Access token is null or empty");
-      return;
-    }
-
-    print("✅ Obtained access token");
-
-    final url = Uri.parse(
-      "https://fcm.googleapis.com/v1/projects/maintenance-b7282/messages:send",
-    );
-
-    try {
-      final response = await http.post(
-        url,
-        headers: {
-          "Authorization": "Bearer $accessToken",
-          "Content-Type": "application/json",
-        },
-        body: jsonEncode({
-          "message": {
-            "topic": topic,
-            "notification": {"title": title, "body": body},
-            "data": {"route": "home"},
-            "android": {
-              "priority": "HIGH",
-              "notification": {"channel_id": "high_importance_channel"},
-            },
-          },
-        }),
-      );
-
-      print("FCM status: ${response.statusCode}");
-      print("FCM response: ${response.body}");
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        print("✅ Notification sent successfully");
-      } else {
-        print("❌ Failed to send notification");
-      }
-    } catch (e) {
-      print("❌ Error sending notification: $e");
-    }
-  }
-
-  Future<void> sendNotificationToDevice({
-    required String deviceToken,
-    required String title,
-    required String body,
-  }) async {
-    print('111111111111111111111111111111111');
-
-    // التأكد من وجود Device Token
-    if (deviceToken.trim().isEmpty) {
-      print("❌ Device token is empty");
-      return;
-    }
-
-    String? accessToken;
-
-    // الحصول على Access Token
-    try {
-      accessToken = await getAccessToken();
-    } catch (e) {
-      print("❌ Failed to get access token: $e");
-      return;
-    }
-
-    // التأكد من أن Access Token موجود
-    if (accessToken.trim().isEmpty) {
-      print("❌ Access token is null or empty");
-      return;
-    }
-
-    print("✅ Access token obtained");
-
-    final url = Uri.parse(
-      "https://fcm.googleapis.com/v1/projects/maintenance-b7282/messages:send",
-    );
-
-    final payload = {
-      "message": {
-        "token": deviceToken,
-        "notification": {"title": title, "body": body},
-        "android": {
-          "priority": "HIGH",
-          "notification": {"channel_id": "high_importance_channel"},
-        },
-        "data": {"route": "home"},
-      },
-    };
-
-    try {
-      final response = await http.post(
-        url,
-        headers: {
-          "Authorization": "Bearer $accessToken",
-          "Content-Type": "application/json",
-        },
-        body: jsonEncode(payload),
-      );
-
-      print("FCM Response Status: ${response.statusCode}");
-      print("FCM Response Body: ${response.body}");
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        print("✅ Notification sent successfully");
-      } else {
-        print("❌ Failed to send notification");
-      }
-    } catch (e) {
-      print("❌ Error sending notification: $e");
+      await FirebaseFunctions.instance
+          .httpsCallable('sendTopicNotification')
+          .call({'title': title, 'body': body});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? e.code);
     }
   }
 }

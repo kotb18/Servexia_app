@@ -1,12 +1,14 @@
+import com.android.build.api.dsl.ApplicationExtension
+import java.io.FileInputStream
+import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
-    id("kotlin-android")
+    // AGP 9 فيه Kotlin مدمج، فمش محتاج id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
 }
-
-import java.io.FileInputStream
-import java.util.Properties
 
 // ==============================
 // تحميل بيانات keystore
@@ -18,28 +20,25 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
-android {
+extensions.configure<ApplicationExtension> {
 
     namespace = "com.example.maintenance"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "28.2.13676358"// دعم 16KB page size
-     packaging {
-             jniLibs {
-               useLegacyPackaging = true
-           }
+    ndkVersion = "28.2.13676358" // دعم 16KB page size
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
+    }
 
     // ==============================
-    // Java & Kotlin
+    // Java
     // ==============================
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
         isCoreLibraryDesugaringEnabled = true
-    }
-
-    kotlinOptions {
-        jvmTarget = "11"
     }
 
     // ==============================
@@ -57,7 +56,7 @@ android {
 
         multiDexEnabled = true
 
-        // ✅ IMPORTANT — إعادة دعم كل الأجهزة
+        // إعادة دعم كل الأجهزة
         ndk {
             abiFilters.clear()
             abiFilters += listOf(
@@ -65,7 +64,6 @@ android {
                 "arm64-v8a"    // أجهزة حديثة
             )
         }
-       
     }
 
     // ==============================
@@ -99,7 +97,6 @@ android {
 
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
-            
         }
 
         getByName("release") {
@@ -115,19 +112,17 @@ android {
         }
     }
 
-    // ✅ حل توافق 16KB Page Size (Android 15)
-   
+    // ملاحظة: اتشال كود applicationVariants.all (تغيير اسم الـ APK)
+    // لأنه مش موجود في الـ DSL الجديد، وكمان Flutter بيدوّر على
+    // app-debug.apk / app-release.apk بالاسم الافتراضي.
+}
 
-    // ==============================
-    // Rename APK Output
-    // ==============================
-    applicationVariants.all {
-        outputs.all {
-            val outputImpl =
-                this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            outputImpl.outputFileName =
-                "${applicationId}-${name}.apk"
-        }
+// ==============================
+// Kotlin
+// ==============================
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
     }
 }
 

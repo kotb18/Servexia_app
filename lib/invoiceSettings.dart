@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class InvoiceSettingsPage extends StatefulWidget {
   const InvoiceSettingsPage({
@@ -146,15 +147,15 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
       await prefs.setBool('showDiscount${widget.groupId}', _showDiscount);
       Navigator.pop(context, true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ الإعدادات بنجاح'),
+         SnackBar(
+          content: Text(tr('تم حفظ الإعدادات بنجاح')),
           backgroundColor: Colors.green,
         ),
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('خطأ في الحفظ: $e'),
+          content: Text(trParams('خطأ في الحفظ: {p1}', {'p1': e})),
           backgroundColor: Colors.red,
         ),
       );
@@ -171,10 +172,10 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
         return false;
       },
       child: Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: LocaleController.instance.direction,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('إعدادات الفاتورة'),
+            title:  Text(tr('إعدادات الفاتورة')),
             centerTitle: true,
             elevation: 0,
             backgroundColor: Colors.blue.shade800,
@@ -189,15 +190,15 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildSectionTitle('بيانات المؤســسة '),
+                        _buildSectionTitle(tr('بيانات المؤســسة')),
                         _buildCompanyInfoFields(),
                         const SizedBox(height: 24),
 
-                        _buildSectionTitle('شعار المؤســسة'),
+                        _buildSectionTitle(tr('شعار المؤســسة')),
                         _buildLogoPicker(),
                         const SizedBox(height: 24),
 
-                        _buildSectionTitle('خيارات ظهور عناصر الفاتورة'),
+                        _buildSectionTitle(tr('خيارات ظهور عناصر الفاتورة')),
                         _buildVisibilityToggles(),
                         const SizedBox(height: 32),
 
@@ -212,8 +213,8 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            child: const Text(
-                              'حفظ كافة الإعدادات',
+                            child:  Text(
+                              tr('حفظ كافة الإعدادات'),
                               style: TextStyle(
                                 fontSize: 18,
                                 color: Colors.white,
@@ -253,20 +254,20 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
-            _buildTextField(_nameController, 'اسم المؤسسة', Icons.business),
+            _buildTextField(_nameController, tr('اسم المؤسسة'), Icons.business),
             const SizedBox(height: 12),
-            _buildTextField(_addressController, 'العنوان', Icons.location_on),
+            _buildTextField(_addressController, tr('العنوان'), Icons.location_on),
             const SizedBox(height: 12),
             _buildTextField(
               _phoneController,
-              'رقم الهاتف',
+              tr('رقم الهاتف'),
               Icons.phone,
               keyboardType: TextInputType.phone,
             ),
             const SizedBox(height: 12),
             _buildTextField(
               _emailController,
-              'البريد الإلكتروني',
+              tr('البريد الإلكتروني'),
               Icons.email,
               keyboardType: TextInputType.emailAddress,
             ),
@@ -293,7 +294,7 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
         fillColor: Colors.grey.shade50,
       ),
       validator: (value) =>
-          value == null || value.isEmpty ? 'هذا الحقل مطلوب' : null,
+          value == null || value.isEmpty ? tr('هذا الحقل مطلوب') : null,
     );
   }
 
@@ -325,12 +326,12 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('اختر شعار المؤسسة ليظهر في أعلى الفاتورة'),
+                   Text(tr('اختر شعار المؤسسة ليظهر في أعلى الفاتورة')),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: _pickLogo,
                     icon: const Icon(Icons.upload_file),
-                    label: const Text('تحميل الشعار'),
+                    label:  Text(tr('تحميل الشعار')),
                   ),
                 ],
               ),
@@ -348,37 +349,37 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
       child: Column(
         children: [
           _buildSwitchTile(
-            'إظهار الشعار',
+            tr('إظهار الشعار'),
             _showLogo,
             (v) => setState(() => _showLogo = v),
           ),
           _buildSwitchTile(
-            'إظهار العنوان',
+            tr('إظهار العنوان'),
             _showAddress,
             (v) => setState(() => _showAddress = v),
           ),
           _buildSwitchTile(
-            'إظهار الهاتف',
+            tr('إظهار الهاتف'),
             _showPhone,
             (v) => setState(() => _showPhone = v),
           ),
           _buildSwitchTile(
-            'إظهار البريد الإلكتروني',
+            tr('إظهار البريد الإلكتروني'),
             _showEmail,
             (v) => setState(() => _showEmail = v),
           ),
           _buildSwitchTile(
-            'إظهار الملاحظات',
+            tr('إظهار الملاحظات'),
             _showNotes,
             (v) => setState(() => _showNotes = v),
           ),
           _buildSwitchTile(
-            'إظهار الضريبة',
+            tr('إظهار الضريبة'),
             _showTax,
             (v) => setState(() => _showTax = v),
           ),
           _buildSwitchTile(
-            'إظهار الخصم',
+            tr('إظهار الخصم'),
             _showDiscount,
             (v) => setState(() => _showDiscount = v),
           ),

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class FeedbacksPage extends StatelessWidget {
   const FeedbacksPage({super.key});
@@ -8,7 +9,7 @@ class FeedbacksPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('الاقتراحات والشكاوى')),
+      appBar: AppBar(title:  Text(tr('الاقتراحات والشكاوى'))),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('feedback')
@@ -20,7 +21,7 @@ class FeedbacksPage extends StatelessWidget {
           }
 
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('لا توجد رسائل حتى الآن'));
+            return  Center(child: Text(tr('لا توجد رسائل حتى الآن')));
           }
 
           return ListView.separated(
@@ -39,7 +40,7 @@ class FeedbacksPage extends StatelessWidget {
                   leading: const Icon(Icons.feedback_outlined),
                   title: Text(data['message'] ?? ''),
                   subtitle: Text(
-                    data['email'] ?? 'مستخدم مجهول',
+                    data['email'] ?? tr('مستخدم مجهول'),
                     style: const TextStyle(fontSize: 12),
                   ),
                   trailing: IconButton(

@@ -42,6 +42,17 @@ class StoreOrderModel {
   final DateTime? shippedAt;
   final DateTime? deliveredAt;
   final List<OrderStatusUpdate> statusHistory;
+  // [إصلاح P1-5] وقت تنفيذ التكامل المحاسبي (خصم مخزون + فاتورة + قيد)
+  final DateTime? erpFulfilledAt;
+
+  // [إصلاح P1 — تقرير المراجعة الثانية] حالة التكامل المحاسبي الصريحة:
+  // 'pending' (لم يُنفذ بعد) / 'completed' (نُفذ) / 'failed' (فشل ويحتاج
+  // إعادة معالجة ومراقبة من شاشة فحص الاتساق) / 'pending_accounting'
+  // (النظام المحاسبي غير مفعّل بعد — يظهر في فحص الاتساق).
+  // لا يُطبع الفشل بصمت بعد الآن.
+  final String erpStatus;
+  final String erpLastError; // آخر خطأ تنفيذ (إن فشل)
+  final DateTime? erpFailedAt;
 
   StoreOrderModel({
     required this.id,
@@ -66,7 +77,22 @@ class StoreOrderModel {
     this.shippedAt,
     this.deliveredAt,
     this.statusHistory = const [],
+    this.erpFulfilledAt,
+    this.erpStatus = StoreErpStatus.pending,
+    this.erpLastError = '',
+    this.erpFailedAt,
   });
+
+  // [إصلاح P1-5] حالات جاهزة لاستخدام تكامل ERP
+  bool get isCancelled =>
+      status == OrderStatus.cancelled || status == OrderStatus.refunded;
+  bool get isPendingStatus => status == OrderStatus.pending;
+  bool get isConfirmed =>
+      status == OrderStatus.confirmed ||
+      status == OrderStatus.processing ||
+      status == OrderStatus.shipped;
+  bool get isDelivered => status == OrderStatus.delivered;
+  bool get isPaid => paymentStatus == PaymentStatus.paid;
 
   factory StoreOrderModel.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
@@ -105,6 +131,10 @@ class StoreOrderModel {
       confirmedAt: (data['confirmedAt'] as Timestamp?)?.toDate(),
       shippedAt: (data['shippedAt'] as Timestamp?)?.toDate(),
       deliveredAt: (data['deliveredAt'] as Timestamp?)?.toDate(),
+      erpFulfilledAt: (data['erpFulfilledAt'] as Timestamp?)?.toDate(),
+      erpStatus: (data['erpStatus'] ?? StoreErpStatus.pending).toString(),
+      erpLastError: (data['erpLastError'] ?? '').toString(),
+      erpFailedAt: (data['erpFailedAt'] as Timestamp?)?.toDate(),
       statusHistory:
           (data['statusHistory'] as List<dynamic>?)
               ?.map((e) => OrderStatusUpdate.fromMap(e))
@@ -140,8 +170,22 @@ class StoreOrderModel {
           ? Timestamp.fromDate(deliveredAt!)
           : null,
       'statusHistory': statusHistory.map((e) => e.toMap()).toList(),
+      'erpStatus': erpStatus,
+      'erpLastError': erpLastError,
+      if (erpFulfilledAt != null)
+        'erpFulfilledAt': Timestamp.fromDate(erpFulfilledAt!),
+      if (erpFailedAt != null) 'erpFailedAt': Timestamp.fromDate(erpFailedAt!),
     };
   }
+}
+
+/// حالات تكامل طلب المتجر مع ERP [إصلاح P1 — تقرير المراجعة الثانية]
+class StoreErpStatus {
+  static const String pending = 'pending'; // لم يُنفذ بعد
+  static const String completed = 'completed'; // نُفذ ذرياً
+  static const String failed = 'failed'; // فشل — يحتاج إعادة معالجة ومراقبة
+  static const String pendingAccounting =
+      'pending_accounting'; // النظام المحاسبي غير مفعّل
 }
 
 class OrderItem {

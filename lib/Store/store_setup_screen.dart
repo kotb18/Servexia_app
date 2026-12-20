@@ -13,6 +13,7 @@ import 'package:intl_phone_field/phone_number.dart';
 import 'package:maintenance/Store/store_model.dart';
 import 'package:maintenance/Store/store_service.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreSetupScreen extends StatefulWidget {
   final String groupId;
@@ -147,8 +148,8 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('فشل ضغط الصورة، حاول مرة أخرى'),
+             SnackBar(
+              content: Text(tr('فشل ضغط الصورة، حاول مرة أخرى')),
               backgroundColor: Colors.red,
             ),
           );
@@ -158,7 +159,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ في رفع الشعار: $e'),
+            content: Text(trParams('خطأ في رفع الشعار: {p1}', {'p1': e})),
             backgroundColor: Colors.red,
           ),
         );
@@ -179,18 +180,18 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
+        title:  Row(
           children: [
             Icon(Icons.delete_outline, color: Colors.red),
             SizedBox(width: 10),
-            Text('حذف الشعار'),
+            Text(tr('حذف الشعار')),
           ],
         ),
-        content: const Text('هل أنت متأكد من حذف شعار المتجر؟'),
+        content:  Text(tr('هل أنت متأكد من حذف شعار المتجر؟')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -198,7 +199,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            child: const Text('حذف'),
+            child:  Text(tr('حذف')),
           ),
         ],
       ),
@@ -215,7 +216,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('خطأ في حذف الشعار: $e')));
+        ).showSnackBar(SnackBar(content: Text(trParams('خطأ في حذف الشعار: {p1}', {'p1': e}))));
       }
     } finally {
       setState(() => _uploadingLogo = false);
@@ -273,7 +274,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
-        title: const Text('إعدادات المتجر'),
+        title:  Text(tr('إعدادات المتجر')),
         centerTitle: true,
         elevation: 0,
         backgroundColor: Colors.white,
@@ -292,22 +293,22 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
             // ✅ معلومات المتجر الأساسية
             _buildSectionCard(
               icon: Icons.store_outlined,
-              title: 'معلومات المتجر الأساسية',
+              title: tr('معلومات المتجر الأساسية'),
               children: [
                 _buildLogoPicker(), // 👈 شعار المتجر
                 const SizedBox(height: 20),
                 _buildTextField(
                   controller: _nameController,
-                  label: 'اسم المتجر',
+                  label: tr('اسم المتجر'),
                   required: true,
                   icon: Icons.business,
                 ),
                 _buildTextField(
                   controller: _descriptionController,
-                  label: 'وصف المتجر',
+                  label: tr('وصف المتجر'),
                   maxLines: 3,
                   icon: Icons.description_outlined,
-                  hint: 'وصف قصير يظهر للعملاء...',
+                  hint: tr('وصف قصير يظهر للعملاء...'),
                 ),
                 _buildActivityTypeField(),
                 _buildShippingFeeField(),
@@ -321,13 +322,13 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
             // ✅ معلومات التواصل
             _buildSectionCard(
               icon: Icons.contact_phone_outlined,
-              title: 'معلومات التواصل',
+              title: tr('معلومات التواصل'),
               children: [
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: _buildPhoneField(
                     controller: _phoneController,
-                    label: 'رقم الهاتف',
+                    label: tr('رقم الهاتف'),
                     phoneCode: _phoneCode,
                     icon: Icons.phone,
                     required: true,
@@ -343,7 +344,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                   textDirection: TextDirection.ltr,
                   child: _buildPhoneField(
                     controller: _whatsappController,
-                    label: 'رقم الواتساب',
+                    label: tr('رقم الواتساب'),
                     phoneCode: _whatsCode,
                     icon: Icons.phone,
                     required: true,
@@ -357,7 +358,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                 ),
                 _buildTextField(
                   controller: _emailController,
-                  label: 'البريد الإلكتروني',
+                  label: tr('البريد الإلكتروني'),
                   keyboardType: TextInputType.emailAddress,
                   icon: Icons.email_outlined,
                 ),
@@ -369,10 +370,10 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
             // ✅ الألوان والمظهر
             _buildSectionCard(
               icon: Icons.palette_outlined,
-              title: 'الألوان والمظهر',
+              title: tr('الألوان والمظهر'),
               children: [
-                const Text(
-                  'اختر لون المتجر الأساسي:',
+                 Text(
+                  tr('اختر لون المتجر الأساسي:'),
                   style: TextStyle(fontSize: 14, color: Colors.black54),
                 ),
                 const SizedBox(height: 12),
@@ -399,7 +400,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                       )
                     : const Icon(Icons.save),
                 label: Text(
-                  widget.isFromSettings ? 'حفظ التغييرات' : 'حفظ وإنشاء المتجر',
+                  widget.isFromSettings ? tr('حفظ التغييرات') : tr('حفظ وإنشاء المتجر'),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -541,7 +542,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            hasLogo ? 'شعار المتجر' : 'اضغط لإضافة شعار المتجر',
+            hasLogo ? tr('شعار المتجر') : tr('اضغط لإضافة شعار المتجر'),
             style: TextStyle(
               fontSize: 13,
               color: hasLogo ? Colors.black87 : Colors.black54,
@@ -550,7 +551,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
           ),
           if (hasLogo)
             Text(
-              'صورة واحدة فقط - الرفع الجديد يستبدل القديم',
+              tr('صورة واحدة فقط - الرفع الجديد يستبدل القديم'),
               style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
             ),
         ],
@@ -615,7 +616,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                   children: [
                     Text(
                       _nameController.text.isEmpty
-                          ? 'متجرك'
+                          ? tr('متجرك')
                           : _nameController.text,
                       style: const TextStyle(
                         color: Colors.white,
@@ -625,7 +626,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _isClothes == true ? 'متجر ملابس' : 'متجر عام',
+                      _isClothes == true ? tr('متجر ملابس') : tr('متجر عام'),
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.9),
                         fontSize: 14,
@@ -649,7 +650,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                 const Icon(Icons.local_shipping, color: Colors.white, size: 16),
                 const SizedBox(width: 6),
                 Text(
-                  'رسوم الشحن: ${_shippingFeeController.text.isEmpty ? '0' : _shippingFeeController.text} ',
+                  '${tr('رسوم الشحن:')} ${_shippingFeeController.text.isEmpty ? '0' : _shippingFeeController.text} ',
                   style: const TextStyle(color: Colors.white, fontSize: 13),
                 ),
               ],
@@ -748,7 +749,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
         validator: required
             ? (phone) {
                 if (phone == null || phone.number.trim().isEmpty) {
-                  return 'هذا الحقل مطلوب';
+                  return tr('هذا الحقل مطلوب');
                 }
                 return null;
               }
@@ -801,7 +802,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
         ),
         validator: required
             ? (value) =>
-                  value?.trim().isEmpty ?? true ? 'هذا الحقل مطلوب' : null
+                  value?.trim().isEmpty ?? true ? tr('هذا الحقل مطلوب') : null
             : null,
       ),
     );
@@ -864,8 +865,8 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                     focusNode: focusNode,
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: 'نوع النشاط',
-                      hintText: 'مثال: ملابس وأزياء',
+                      labelText: tr('نوع النشاط'),
+                      hintText: tr('مثال: ملابس وأزياء'),
                       prefixIcon: const Icon(Icons.category_outlined, size: 20),
                       suffixIcon: const Icon(Icons.keyboard_arrow_down_rounded),
                       filled: true,
@@ -887,7 +888,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                       ),
                     ),
                     validator: (value) => value == null || value.trim().isEmpty
-                        ? 'أدخل نوع النشاط'
+                        ? tr('أدخل نوع النشاط')
                         : null,
                     onChanged: (value) {
                       _activityTypeController.text = value;
@@ -932,8 +933,8 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  'رسوم الشحن',
+                 Text(
+                  tr('رسوم الشحن'),
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                 ),
               ],
@@ -978,16 +979,16 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
         children: [
           Icon(Icons.checkroom, color: _hexToColor(_primaryColor), size: 22),
           const SizedBox(width: 12),
-          const Expanded(
+           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'متجر ملابس',
+                  tr('متجر ملابس'),
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                 ),
                 Text(
-                  'تفعيل خيارات المقاسات والألوان',
+                  tr('تفعيل خيارات المقاسات والألوان'),
                   style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               ],
@@ -1062,7 +1063,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
     AwesomeDialog(
       context: context,
       dialogType: DialogType.error,
-      title: "خطأ",
+      title: tr('خطأ'),
       desc: msg,
       btnOkOnPress: () {},
     ).show();
@@ -1073,43 +1074,43 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
     /*   if (_isClothes == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('يرجى تحديد نوع المتجر')));
+      ).showSnackBar( SnackBar(content: Text(tr('يرجى تحديد نوع المتجر'))));
       return;
     } */
     if (_primaryColor.isEmpty) {
-      _showError('اختر لون المتجر الأساسي');
+      _showError(tr('اختر لون المتجر الأساسي'));
       return;
     }
     if (_shippingFeeController.text.trim().isEmpty) {
-      _showError('أدخل رسوم الشحن');
+      _showError(tr('أدخل رسوم الشحن'));
       return;
     }
     if (_shippingFeeController.text.trim().contains('-')) {
-      _showError('رسوم الشحن لا يمكن أن تكون سالبة');
+      _showError(tr('رسوم الشحن لا يمكن أن تكون سالبة'));
       return;
     }
     if (_shippingFeeController.text.trim().contains(',')) {
-      _showError('استخدم النقطة للفصل بين الأعداد العشرية');
+      _showError(tr('استخدم النقطة للفصل بين الأعداد العشرية'));
       return;
     }
     if (_shippingFeeController.text.trim().contains(' ')) {
-      _showError('لا تستخدم مسافات في رسوم الشحن');
+      _showError(tr('لا تستخدم مسافات في رسوم الشحن'));
       return;
     }
     if (_shippingFeeController.text.trim().contains(RegExp(r'[^\d.]'))) {
-      _showError('رسوم الشحن يجب أن تكون رقمًا صالحًا');
+      _showError(tr('رسوم الشحن يجب أن تكون رقمًا صالحًا'));
       return;
     }
     if (_activityTypeController.text.trim().isEmpty) {
-      _showError('أدخل نوع النشاط');
+      _showError(tr('أدخل نوع النشاط'));
       return;
     }
     if (_phoneController.text.startsWith('0')) {
-      _showError('لا تبدأ الرقم بـ 0 بعد كود الدولة');
+      _showError(tr('لا تبدأ الرقم بـ 0 بعد كود الدولة'));
       return;
     }
     if (_whatsappController.text.startsWith('0')) {
-      _showError('لا تبدأ رقم الواتس بـ 0 بعد كود الدولة');
+      _showError(tr('لا تبدأ رقم الواتس بـ 0 بعد كود الدولة'));
       return;
     }
 
@@ -1160,13 +1161,13 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
               children: [
                 Icon(Icons.check_circle, color: _hexToColor(_primaryColor)),
                 const SizedBox(width: 10),
-                Text(widget.isFromSettings ? 'تم التحديث!' : 'تم الإنشاء!'),
+                Text(widget.isFromSettings ? tr('تم التحديث!') : tr('تم الإنشاء!')),
               ],
             ),
             content: Text(
               widget.isFromSettings
-                  ? 'تم تحديث إعدادات متجرك بنجاح.'
-                  : 'أصبح متجرك جاهزاً للاستخدام!',
+                  ? tr('تم تحديث إعدادات متجرك بنجاح.')
+                  : tr('أصبح متجرك جاهزاً للاستخدام!'),
             ),
             actions: [
               TextButton(
@@ -1174,7 +1175,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
                   Navigator.pop(context);
                   Navigator.pop(context);
                 },
-                child: const Text('تم'),
+                child:  Text(tr('تم')),
               ),
             ],
           ),
@@ -1184,7 +1185,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('حدث خطأ: $e'),
+            content: Text(trParams('حدث خطأ: {p1}', {'p1': e})),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(

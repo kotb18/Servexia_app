@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class TermsAndConditionsScreen extends StatelessWidget {
   const TermsAndConditionsScreen({super.key});
@@ -12,8 +13,8 @@ class TermsAndConditionsScreen extends StatelessWidget {
       appBar: AppBar(
         elevation: 0,
         centerTitle: true,
-        title: const Text(
-          'الشروط والأحكام',
+        title:  Text(
+          tr('الشروط والأحكام'),
           style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
         ),
         flexibleSpace: Container(
@@ -36,10 +37,8 @@ class TermsAndConditionsScreen extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Text(
-              'مرحبًا بك في تطبيق Servexia!\n\n'
-              'قبل استخدام التطبيق، يرجى قراءة الشروط والأحكام التالية بعناية. '
-              'باستخدامك للتطبيق فإنك توافق على الالتزام بها.',
+            child:  Text(
+              tr('مرحبًا بك في تطبيق Servexia!\n\nقبل استخدام التطبيق، يرجى قراءة الشروط والأحكام التالية بعناية. باستخدامك للتطبيق فإنك توافق على الالتزام بها.'),
               style: TextStyle(fontSize: 16, color: Colors.white, height: 1.6),
             ),
           ),
@@ -48,7 +47,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
 
           _buildSection(
             number: "1",
-            title: "استخدام التطبيق",
+            title: tr('استخدام التطبيق'),
             body:
                 "يُستخدم التطبيق لإدارة فرق الصيانة، الأصول، المهام، الحضور والانصراف وتوثيق الأعمال. "
                 "يجب استخدامه فقط للأغراض المشروعة.",
@@ -56,42 +55,42 @@ class TermsAndConditionsScreen extends StatelessWidget {
 
           _buildSection(
             number: "2",
-            title: "الحسابات والعضوية",
+            title: tr('الحسابات والعضوية'),
             body:
                 "أنت مسؤول عن الحفاظ على سرية بيانات حسابك. أي نشاط يتم من خلال حسابك يقع تحت مسؤوليتك الكاملة.",
           ),
 
           _buildSection(
             number: "3",
-            title: "البيانات والمحتوى",
+            title: tr('البيانات والمحتوى'),
             body:
                 "أنت مسؤول عن صحة البيانات المدخلة مثل المهام، الأصول، التكاليف ومعلومات الأعضاء. التطبيق غير مسؤول عن أي بيانات خاطئة.",
           ),
 
           _buildSection(
             number: "4",
-            title: "الموقع الجغرافي",
+            title: tr('الموقع الجغرافي'),
             body:
                 "قد يستخدم التطبيق خدمات الموقع لتسجيل الحضور والانصراف. لن يتم استخدام الموقع إلا في إطار وظائف التطبيق.",
           ),
 
           _buildSection(
             number: "5",
-            title: "الخصوصية",
+            title: tr('الخصوصية'),
             body:
                 "نحترم خصوصيتك ولا يتم مشاركة بياناتك مع أي طرف ثالث إلا في حدود تشغيل التطبيق.",
           ),
 
           _buildSection(
             number: "6",
-            title: "التعديلات",
+            title: tr('التعديلات'),
             body:
                 "يحتفظ مطور التطبيق بالحق في تعديل هذه الشروط في أي وقت دون إشعار مسبق.",
           ),
 
           _buildSection(
             number: "7",
-            title: "إخلاء المسؤولية",
+            title: tr('إخلاء المسؤولية'),
             body:
                 "يتم توفير التطبيق \"كما هو\" دون ضمانات. المطور غير مسؤول عن أي خسائر ناتجة عن سوء الاستخدام.\n\n"
                 "في حالة عدم نشاط الحساب لمدة 3 أشهر قد يتم حذف البيانات.\n\n"

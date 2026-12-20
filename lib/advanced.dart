@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'models.dart';
 import 'services.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// صفحة الإحصائيات
 class StatisticsPage extends StatelessWidget {
@@ -17,8 +18,8 @@ class StatisticsPage extends StatelessWidget {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: const Color(0xFF1E3A8A),
-        title: const Text(
-          'الإحصائيات',
+        title:  Text(
+          tr('الإحصائيات'),
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
@@ -37,7 +38,7 @@ class StatisticsPage extends StatelessWidget {
           }
 
           if (snapshot.hasError) {
-            return Center(child: Text('خطأ: ${snapshot.error}'));
+            return Center(child: Text(trParams('خطأ: {p1}', {'p1': snapshot.error})));
           }
 
           final stats = snapshot.data ?? InvoiceStatistics();
@@ -57,7 +58,7 @@ class StatisticsPage extends StatelessWidget {
                       ),
                     );
                   },
-                  label: const Text('البحث المتقدم'),
+                  label:  Text(tr('البحث المتقدم')),
                   icon: const Icon(Icons.search),
                 ),
                 // بطاقة الملخص العام
@@ -72,8 +73,8 @@ class StatisticsPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'الملخص العام',
+                         Text(
+                          tr('الملخص العام'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -82,25 +83,25 @@ class StatisticsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         _buildStatRow(
-                          'إجمالي الفواتير',
+                          tr('إجمالي الفواتير'),
                           stats.totalInvoices.toString(),
                           Icons.receipt_long,
                           const Color(0xFF1E3A8A),
                         ),
                         _buildStatRow(
-                          'إجمالي المبيعات',
+                          tr('إجمالي المبيعات'),
                           stats.totalSales.toStringAsFixed(2),
                           Icons.trending_up,
                           const Color(0xFF10B981),
                         ),
                         _buildStatRow(
-                          'إجمالي المشتريات',
+                          tr('إجمالي المشتريات'),
                           stats.totalPurchases.toStringAsFixed(2),
                           Icons.trending_down,
                           const Color(0xFFEF4444),
                         ),
                         _buildStatRow(
-                          'الربح/الخسارة',
+                          tr('الربح/الخسارة'),
                           stats.profit.toStringAsFixed(2),
                           Icons.attach_money,
                           stats.profit >= 0
@@ -126,8 +127,8 @@ class StatisticsPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'المبيعات',
+                         Text(
+                          tr('المبيعات'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -136,19 +137,19 @@ class StatisticsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         _buildStatRow(
-                          'عدد فواتير البيع',
+                          tr('عدد فواتير البيع'),
                           stats.salesCount.toString(),
                           Icons.shopping_cart,
                           const Color(0xFF10B981),
                         ),
                         _buildStatRow(
-                          'إجمالي المبيعات',
+                          tr('إجمالي المبيعات'),
                           stats.totalSales.toStringAsFixed(2),
                           Icons.attach_money,
                           const Color(0xFF10B981),
                         ),
                         _buildStatRow(
-                          'متوسط فاتورة البيع',
+                          tr('متوسط فاتورة البيع'),
                           stats.averageSaleAmount.toStringAsFixed(2),
                           Icons.bar_chart,
                           const Color(0xFF10B981),
@@ -172,8 +173,8 @@ class StatisticsPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'المشتريات',
+                         Text(
+                          tr('المشتريات'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -182,19 +183,19 @@ class StatisticsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 16),
                         _buildStatRow(
-                          'عدد فواتير الشراء',
+                          tr('عدد فواتير الشراء'),
                           stats.purchasesCount.toString(),
                           Icons.shopping_bag,
                           const Color(0xFFEF4444),
                         ),
                         _buildStatRow(
-                          'إجمالي المشتريات',
+                          tr('إجمالي المشتريات'),
                           stats.totalPurchases.toStringAsFixed(2),
                           Icons.attach_money,
                           const Color(0xFFEF4444),
                         ),
                         _buildStatRow(
-                          'متوسط فاتورة الشراء',
+                          tr('متوسط فاتورة الشراء'),
                           stats.averagePurchaseAmount.toStringAsFixed(2),
                           Icons.bar_chart,
                           const Color(0xFFEF4444),
@@ -297,8 +298,8 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
       appBar: AppBar(
         elevation: 0,
         backgroundColor: const Color(0xFF1E3A8A),
-        title: const Text(
-          'البحث المتقدم',
+        title:  Text(
+          tr('البحث المتقدم'),
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
@@ -324,8 +325,8 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'خيارات البحث',
+                     Text(
+                      tr('خيارات البحث'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -336,7 +337,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
 
                     // نوع الفاتورة
                     Text(
-                      'نوع الفاتورة',
+                      tr('نوع الفاتورة'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -348,17 +349,17 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                       value: _filter.type,
                       isExpanded: true,
                       items: [
-                        const DropdownMenuItem(
+                         DropdownMenuItem(
                           value: null,
-                          child: Text('الكل'),
+                          child: Text(tr('الكل')),
                         ),
-                        const DropdownMenuItem(
-                          value: 'بيع',
-                          child: Text('بيع'),
+                         DropdownMenuItem(
+                          value: tr('بيع'),
+                          child: Text(tr('بيع')),
                         ),
-                        const DropdownMenuItem(
-                          value: 'شراء',
-                          child: Text('شراء'),
+                         DropdownMenuItem(
+                          value: tr('شراء'),
+                          child: Text(tr('شراء')),
                         ),
                       ],
                       onChanged: (value) {
@@ -372,7 +373,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
 
                     // نطاق المبلغ
                     Text(
-                      'نطاق المبلغ',
+                      tr('نطاق المبلغ'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -386,7 +387,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                           child: TextField(
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              hintText: 'من',
+                              hintText: tr('من'),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                               ),
@@ -405,7 +406,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                           child: TextField(
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              hintText: 'إلى',
+                              hintText: tr('إلى'),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                               ),
@@ -443,7 +444,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                             ),
-                            child: const Text('إعادة تعيين'),
+                            child:  Text(tr('إعادة تعيين')),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -458,7 +459,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                             ),
-                            child: const Text('بحث'),
+                            child:  Text(tr('بحث')),
                           ),
                         ),
                       ],
@@ -482,7 +483,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                     Icon(Icons.search_off, size: 64, color: Colors.grey[400]),
                     const SizedBox(height: 16),
                     Text(
-                      'لم يتم العثور على نتائج',
+                      tr('لم يتم العثور على نتائج'),
                       style: TextStyle(fontSize: 16, color: Colors.grey[600]),
                     ),
                   ],
@@ -493,7 +494,7 @@ class _AdvancedSearchPageState extends State<AdvancedSearchPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'تم العثور على ${_searchResults.length} نتيجة',
+                    trParams('تم العثور على {p1} نتيجة', {'p1': _searchResults.length}),
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -584,8 +585,8 @@ class ExportInvoicesWidget extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'تصدير الفواتير',
+             Text(
+              tr('تصدير الفواتير'),
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -599,7 +600,7 @@ class ExportInvoicesWidget extends StatelessWidget {
                 final csv = _generateCSV();
                 // يمكن حفظ الملف أو مشاركته
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم تصدير الفواتير إلى CSV')),
+                   SnackBar(content: Text(tr('تم تصدير الفواتير إلى CSV'))),
                 );
               },
               style: ElevatedButton.styleFrom(
@@ -610,7 +611,7 @@ class ExportInvoicesWidget extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              child: const Text('تصدير إلى CSV'),
+              child:  Text(tr('تصدير إلى CSV')),
             ),
             const SizedBox(height: 8),
             ElevatedButton(
@@ -619,7 +620,7 @@ class ExportInvoicesWidget extends StatelessWidget {
                 final json = _generateJSON();
                 // يمكن حفظ الملف أو مشاركته
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم تصدير الفواتير إلى JSON')),
+                   SnackBar(content: Text(tr('تم تصدير الفواتير إلى JSON'))),
                 );
               },
               style: ElevatedButton.styleFrom(
@@ -630,12 +631,12 @@ class ExportInvoicesWidget extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              child: const Text('تصدير إلى JSON'),
+              child:  Text(tr('تصدير إلى JSON')),
             ),
             const SizedBox(height: 16),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
+              child:  Text(tr('إغلاق')),
             ),
           ],
         ),

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:maintenance/addTask.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 // import 'package:maintenance/addTask.dart'; // Assuming this is not directly needed for the UI redesign
 
@@ -41,7 +42,7 @@ class _AddReportPageState extends State<AddReportPage> {
     if (selectedAssetId == null || _descController.text.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text("اكمل البيانات أولاً")));
+      ).showSnackBar( SnackBar(content: Text(tr('اكمل البيانات أولاً'))));
       return;
     }
 
@@ -95,14 +96,14 @@ class _AddReportPageState extends State<AddReportPage> {
       });
       await sendTopicNotification(
         topic: widget.groupId,
-        title: 'بلاغ بعطل',
-        body: 'بلاغ بعطل  ${_descController.text.trim()}',
+        title: tr('بلاغ بعطل'),
+        body: '${tr('بلاغ بعطل')} ${_descController.text.trim()}',
       );
     } catch (e) {
       print('Error submitting report: $e');
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('حدث خطأ أثناء إرسال البلاغ: $e')));
+      ).showSnackBar(SnackBar(content: Text(trParams('حدث خطأ أثناء إرسال البلاغ: {p1}', {'p1': e}))));
     } finally {
       setState(() => loading = false);
       if (mounted) Navigator.pop(context);
@@ -113,7 +114,7 @@ class _AddReportPageState extends State<AddReportPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("بلاغ عطل جديد"),
+        title:  Text(tr('بلاغ عطل جديد')),
         centerTitle: true,
         backgroundColor: Theme.of(context).primaryColor,
         foregroundColor: Colors.white,
@@ -123,27 +124,27 @@ class _AddReportPageState extends State<AddReportPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildSectionTitle("تفاصيل المعدة"),
+            _buildSectionTitle(tr('تفاصيل المعدة')),
             const SizedBox(height: 10),
             _buildFiltersCard(),
 
             const SizedBox(height: 20),
 
             if (selectedAssetId != null) ...[
-              _buildSectionTitle("ملخص المعدة المختارة"),
+              _buildSectionTitle(tr('ملخص المعدة المختارة')),
               const SizedBox(height: 10),
               _buildSummaryBox(),
               const SizedBox(height: 20),
             ],
 
-            _buildSectionTitle("وصف البلاغ ودرجة الخطورة"),
+            _buildSectionTitle(tr('وصف البلاغ ودرجة الخطورة')),
             const SizedBox(height: 10),
             TextFormField(
               controller: _descController,
               maxLines: 5,
               decoration: InputDecoration(
-                labelText: "وصف العطل بالتفصيل",
-                hintText: "الرجاء وصف العطل الذي واجهته هنا...",
+                labelText: tr('وصف العطل بالتفصيل'),
+                hintText: tr('الرجاء وصف العطل الذي واجهته هنا...'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(color: Theme.of(context).primaryColor),
@@ -163,7 +164,7 @@ class _AddReportPageState extends State<AddReportPage> {
             DropdownButtonFormField<String>(
               initialValue: selectedPriority,
               decoration: InputDecoration(
-                labelText: "درجة الخطورة",
+                labelText: tr('درجة الخطورة'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(color: Theme.of(context).primaryColor),
@@ -176,10 +177,10 @@ class _AddReportPageState extends State<AddReportPage> {
                   ),
                 ),
               ),
-              items: const [
-                DropdownMenuItem(value: "عادي", child: Text("عادي")),
-                DropdownMenuItem(value: "عاجل", child: Text("عاجل")),
-                DropdownMenuItem(value: "طارئ", child: Text("طارئ")),
+              items:  [
+                DropdownMenuItem(value: "عادي", child: Text(tr('عادي'))),
+                DropdownMenuItem(value: "عاجل", child: Text(tr('عاجل'))),
+                DropdownMenuItem(value: "طارئ", child: Text(tr('طارئ'))),
               ],
               onChanged: (value) {
                 setState(() => selectedPriority = value);
@@ -203,8 +204,8 @@ class _AddReportPageState extends State<AddReportPage> {
                 ),
                 child: loading
                     ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text(
-                        "إرسال البلاغ",
+                    :  Text(
+                        tr('إرسال البلاغ'),
                         style: TextStyle(
                           fontSize: 18,
                           color: Colors.white,
@@ -292,7 +293,7 @@ class _AddReportPageState extends State<AddReportPage> {
         }
         if (!snap.hasData || snap.data!.docs.isEmpty) {
           return DropdownButtonFormField(
-            decoration: InputDecoration(labelText: "لا توجد مواقع متاحة"),
+            decoration: InputDecoration(labelText: tr('لا توجد مواقع متاحة')),
             items: [],
             onChanged: null,
           );
@@ -306,10 +307,10 @@ class _AddReportPageState extends State<AddReportPage> {
         return DropdownButtonFormField<String>(
           initialValue: selectedSite,
           decoration: InputDecoration(
-            labelText: "اختر الموقع",
+            labelText: tr('اختر الموقع'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          hint: const Text("اختر الموقع"),
+          hint:  Text(tr('اختر الموقع')),
           items: sites
               .map((s) => DropdownMenuItem(value: s, child: Text(s)))
               .toList(),
@@ -342,7 +343,7 @@ class _AddReportPageState extends State<AddReportPage> {
         }
         if (!snap.hasData || snap.data!.docs.isEmpty) {
           return DropdownButtonFormField(
-            decoration: InputDecoration(labelText: "لا توجد أماكن متاحة"),
+            decoration: InputDecoration(labelText: tr('لا توجد أماكن متاحة')),
             items: [],
             onChanged: null,
           );
@@ -356,10 +357,10 @@ class _AddReportPageState extends State<AddReportPage> {
         return DropdownButtonFormField<String>(
           initialValue: selectedLocation,
           decoration: InputDecoration(
-            labelText: "اختر المكان",
+            labelText: tr('اختر المكان'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          hint: const Text("اختر المكان"),
+          hint:  Text(tr('اختر المكان')),
           items: locations
               .map((l) => DropdownMenuItem(value: l, child: Text(l)))
               .toList(),
@@ -394,7 +395,7 @@ class _AddReportPageState extends State<AddReportPage> {
         }
         if (!snap.hasData || snap.data!.docs.isEmpty) {
           return DropdownButtonFormField(
-            decoration: InputDecoration(labelText: "لا توجد معدات متاحة"),
+            decoration: InputDecoration(labelText: tr('لا توجد معدات متاحة')),
             items: [],
             onChanged: null,
           );
@@ -408,10 +409,10 @@ class _AddReportPageState extends State<AddReportPage> {
         return DropdownButtonFormField<String>(
           initialValue: selectedAssetName,
           decoration: InputDecoration(
-            labelText: "اختر اسم المعدة",
+            labelText: tr('اختر اسم المعدة'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          hint: const Text("اختر اسم المعدة"),
+          hint:  Text(tr('اختر اسم المعدة')),
           items: names
               .map((n) => DropdownMenuItem(value: n, child: Text(n)))
               .toList(),
@@ -448,7 +449,7 @@ class _AddReportPageState extends State<AddReportPage> {
         }
         if (!snap.hasData || snap.data!.docs.isEmpty) {
           return DropdownButtonFormField(
-            decoration: InputDecoration(labelText: "لا توجد أرقام معدات متاحة"),
+            decoration: InputDecoration(labelText: tr('لا توجد أرقام معدات متاحة')),
             items: [],
             onChanged: null,
           );
@@ -457,14 +458,14 @@ class _AddReportPageState extends State<AddReportPage> {
         return DropdownButtonFormField<String>(
           initialValue: selectedAssetId,
           decoration: InputDecoration(
-            labelText: "اختر رقم المعدة",
+            labelText: tr('اختر رقم المعدة'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          hint: const Text("اختر رقم المعدة"),
+          hint:  Text(tr('اختر رقم المعدة')),
           items: snap.data!.docs.map((doc) {
             return DropdownMenuItem(
               value: doc.id,
-              child: Text(doc['number'] ?? 'بدون رقم'),
+              child: Text(doc['number'] ?? tr('بدون رقم')),
             );
           }).toList(),
           onChanged: (v) {
@@ -474,7 +475,7 @@ class _AddReportPageState extends State<AddReportPage> {
 
             setState(() {
               selectedAssetId = v;
-              selectedNo = selectedDoc['number'] ?? 'بدون رقم';
+              selectedNo = selectedDoc['number'] ?? tr('بدون رقم');
             });
           },
         );
@@ -496,21 +497,21 @@ class _AddReportPageState extends State<AddReportPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildSummaryRow(
-            "الموقع:",
-            selectedSite ?? 'غير محدد',
+            tr('الموقع:'),
+            selectedSite ?? tr('غير محدد'),
             Icons.location_on,
           ),
           _buildSummaryRow(
-            "المكان:",
-            selectedLocation ?? 'غير محدد',
+            tr('المكان:'),
+            selectedLocation ?? tr('غير محدد'),
             Icons.place,
           ),
           _buildSummaryRow(
-            "اسم المعدة:",
-            selectedAssetName ?? 'غير محدد',
+            tr('اسم المعدة:'),
+            selectedAssetName ?? tr('غير محدد'),
             Icons.build,
           ),
-          _buildSummaryRow("رقم المعدة:", selectedNo ?? 'غير محدد', Icons.tag),
+          _buildSummaryRow(tr('رقم المعدة:'), selectedNo ?? tr('غير محدد'), Icons.tag),
         ],
       ),
     );

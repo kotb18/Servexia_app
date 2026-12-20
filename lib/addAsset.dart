@@ -12,6 +12,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 /// مرّر هذا المفتاح إلى MaterialApp أو CupertinoApp.
 /// استخدامه يمنع مشاكل اختلاف BuildContext بعد عمليات الحفظ والتنقل.
@@ -259,11 +260,11 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       await AwesomeDialog(
         context: context,
         dialogType: DialogType.warning,
-        title: 'حد أقصى لعدد الأصول',
+        title: tr('حد أقصى لعدد الأصول'),
         desc: uid == creatorId
-            ? 'لقد وصلت إلى الحد الأقصى لعدد الأصول المسموح بها. يمكنك ترقية خطتك لإضافة المزيد.'
-            : 'لقد وصلت إلى الحد الأقصى لعدد الأصول المسموح بها.',
-        btnOkText: 'حسنًا',
+            ? tr('لقد وصلت إلى الحد الأقصى لعدد الأصول المسموح بها. يمكنك ترقية خطتك لإضافة المزيد.')
+            : tr('لقد وصلت إلى الحد الأقصى لعدد الأصول المسموح بها.'),
+        btnOkText: tr('حسنًا'),
         btnOkOnPress: uid == creatorId
             ? () async {
                 await Navigator.of(context).push(
@@ -309,9 +310,9 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
       if (error is _DuplicateAssetNumberException) {
-        _showMessage('رقم الأصل موجود بالفعل. أدخل رقمًا آخر.');
+        _showMessage(tr('رقم الأصل موجود بالفعل. أدخل رقمًا آخر.'));
       } else {
-        _showMessage('تعذر حفظ الأصل، حاول مرة أخرى.');
+        _showMessage(tr('تعذر حفظ الأصل، حاول مرة أخرى.'));
       }
     }
   }
@@ -432,8 +433,8 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       barrierDismissible: false,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('تم حفظ الأصل بنجاح'),
-          content: const Text('هل تريد إنشاء رمز QR لهذا الأصل أو طباعته؟'),
+          title:  Text(tr('تم حفظ الأصل بنجاح')),
+          content:  Text(tr('هل تريد إنشاء رمز QR لهذا الأصل أو طباعته؟')),
           // وضع الأزرار رأسيًا يمنع اختفاء زر إنشاء QR بسبب ضيق العرض
           // أو اتجاه RTL على الشاشات الصغيرة.
           actions: [
@@ -447,19 +448,19 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                 children: [
                   ElevatedButton.icon(
                     icon: const Icon(Icons.qr_code_2),
-                    label: const Text('إنشاء QR'),
+                    label:  Text(tr('إنشاء QR')),
                     onPressed: () => Navigator.of(dialogContext).pop('create'),
                   ),
                   const SizedBox(height: 8),
                   /*  OutlinedButton.icon(
                     icon: const Icon(Icons.print_outlined),
-                    label: const Text('طباعة'),
+                    label:  Text(tr('طباعة')),
                     onPressed: () => Navigator.of(dialogContext).pop('print'),
                   ), */
                   const SizedBox(height: 4),
                   TextButton(
                     onPressed: () => Navigator.of(dialogContext).pop('later'),
-                    child: const Text('لاحقًا'),
+                    child:  Text(tr('لاحقًا')),
                   ),
                 ],
               ),
@@ -585,16 +586,16 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                     children: [
                       TextButton(
                         onPressed: () => Navigator.of(dialogContext).pop(),
-                        child: const Text('إغلاق'),
+                        child:  Text(tr('إغلاق')),
                       ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.ios_share_outlined),
-                        label: const Text('تصدير / مشاركة'),
+                        label:  Text(tr('تصدير / مشاركة')),
                         onPressed: () => _shareAssetQr(asset, payload),
                       ),
                       ElevatedButton.icon(
                         icon: const Icon(Icons.print_outlined),
-                        label: const Text('طباعة QR'),
+                        label:  Text(tr('طباعة QR')),
                         onPressed: () => _printAssetQr(asset, payload),
                       ),
                     ],
@@ -678,7 +679,7 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('تعذر تصدير أو مشاركة QR: $error');
+      _showMessage(trParams('تعذر تصدير أو مشاركة QR: {p1}', {'p1': error}));
     }
   }
 
@@ -691,7 +692,7 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      _showMessage('تعذرت طباعة QR: $error');
+      _showMessage(trParams('تعذرت طباعة QR: {p1}', {'p1': error}));
     }
   }
 
@@ -734,8 +735,8 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
         centerTitle: true,
         backgroundColor: Colors.transparent,
         foregroundColor: const Color(0xFF172033),
-        title: const Text(
-          'إضافة أصل جديد',
+        title:  Text(
+          tr('إضافة أصل جديد'),
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
         flexibleSpace: Container(
@@ -763,20 +764,20 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                 _buildHeader(theme),
                 const SizedBox(height: 16),
                 _buildSection(
-                  title: 'الموقع',
-                  subtitle: 'اختر موقعًا سابقًا أو اكتب موقعًا جديدًا',
+                  title: tr('الموقع'),
+                  subtitle: tr('اختر موقعًا سابقًا أو اكتب موقعًا جديدًا'),
                   icon: Icons.location_city_rounded,
                   child: _buildSiteField(),
                 ),
                 _buildSection(
-                  title: 'المكان داخل الموقع',
-                  subtitle: 'تظهر الأماكن المرتبطة بالموقع المختار',
+                  title: tr('المكان داخل الموقع'),
+                  subtitle: tr('تظهر الأماكن المرتبطة بالموقع المختار'),
                   icon: Icons.pin_drop_rounded,
                   child: _buildLocationField(),
                 ),
                 _buildSection(
-                  title: 'بيانات المعدة',
-                  subtitle: 'يمكنك اختيار قيمة سابقة أو إدخال قيمة جديدة',
+                  title: tr('بيانات المعدة'),
+                  subtitle: tr('يمكنك اختيار قيمة سابقة أو إدخال قيمة جديدة'),
                   icon: Icons.precision_manufacturing_rounded,
                   child: Column(
                     children: [
@@ -836,12 +837,12 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
             ),
           ),
           const SizedBox(width: 14),
-          const Expanded(
+           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'سجّل أصلًا جديدًا',
+                  tr('سجّل أصلًا جديدًا'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 19,
@@ -850,7 +851,7 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'استخدم الاقتراحات لتعبئة البيانات بسرعة ودقة',
+                  tr('استخدم الاقتراحات لتعبئة البيانات بسرعة ودقة'),
                   style: TextStyle(
                     color: Color(0xFFE6F0FF),
                     fontSize: 12.5,
@@ -1032,27 +1033,27 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
     stream: _suggestionsStream(),
     field: 'site',
     controller: _siteController,
-    label: 'الموقع',
-    hint: 'مثال: مصنع القاهرة',
+    label: tr('الموقع'),
+    hint: tr('مثال: مصنع القاهرة'),
     icon: Icons.location_city_rounded,
     onChanged: (_) => _resetFromSite(),
     validator: (value) =>
-        value == null || value.trim().isEmpty ? 'أدخل الموقع' : null,
+        value == null || value.trim().isEmpty ? tr('أدخل الموقع') : null,
   );
 
   Widget _buildLocationField() => _buildAutocompleteField(
     stream: _suggestionsStream(site: _selectedSite),
     field: 'location',
     controller: _locationController,
-    label: 'المكان داخل الموقع',
-    hint: 'الدور الأول - غرفة المولدات',
+    label: tr('المكان داخل الموقع'),
+    hint: tr('الدور الأول - غرفة المولدات'),
     icon: Icons.place_rounded,
     onChanged: (_) {
       _resetFromLocation();
       _suggestAssetNumber();
     },
     validator: (value) => value == null || value.trim().isEmpty
-        ? 'أدخل المكان داخل الموقع'
+        ? tr('أدخل المكان داخل الموقع')
         : null,
   );
 
@@ -1063,8 +1064,8 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
     ),
     field: 'name',
     controller: _assetNameController,
-    label: 'اسم المعدة',
-    hint: 'مثال: مولد كهرباء',
+    label: tr('اسم المعدة'),
+    hint: tr('مثال: مولد كهرباء'),
     icon: Icons.precision_manufacturing_rounded,
     onChanged: (_) {
       _modelController.clear();
@@ -1074,7 +1075,7 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       _suggestAssetNumber();
     },
     validator: (value) =>
-        value == null || value.trim().isEmpty ? 'أدخل اسم المعدة' : null,
+        value == null || value.trim().isEmpty ? tr('أدخل اسم المعدة') : null,
   );
 
   Widget _buildModelField() => _buildAutocompleteField(
@@ -1083,12 +1084,12 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
     stream: _suggestionsStream(),
     field: 'model',
     controller: _modelController,
-    label: 'موديل المعدة',
-    hint: 'اختر موديلًا سابقًا أو اكتب موديلًا جديدًا',
+    label: tr('موديل المعدة'),
+    hint: tr('اختر موديلًا سابقًا أو اكتب موديلًا جديدًا'),
     icon: Icons.settings_suggest_rounded,
     onChanged: (_) {},
     /* validator: (value) =>
-        value == null || value.trim().isEmpty ? 'أدخل موديل المعدة' : null, */
+        value == null || value.trim().isEmpty ? tr('أدخل موديل المعدة') : null, */
     valuesBuilder: _modelValues,
   );
 
@@ -1100,18 +1101,18 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
       keyboardType: TextInputType.text,
       decoration:
           _inputDecoration(
-            label: 'رقم المعدة',
+            label: tr('رقم المعدة'),
             hint: 'GENERATOR-001',
             icon: Icons.tag_rounded,
           ).copyWith(
             suffixIcon: IconButton(
               icon: const Icon(Icons.refresh_rounded),
-              tooltip: 'إعادة اقتراح الرقم',
+              tooltip: tr('إعادة اقتراح الرقم'),
               onPressed: _suggestAssetNumber,
             ),
           ),
       validator: (value) =>
-          value == null || value.trim().isEmpty ? 'أدخل رقم المعدة' : null,
+          value == null || value.trim().isEmpty ? tr('أدخل رقم المعدة') : null,
       onChanged: (_) {
         _assetNumberManuallyEdited = true;
       },
@@ -1148,7 +1149,7 @@ class _AddAssetScreenState extends State<AddAssetScreen> {
                 )
               : const Icon(Icons.check_circle_outline_rounded),
           label: Text(
-            _loading ? 'جاري الحفظ...' : 'حفظ الأصل',
+            _loading ? tr('جاري الحفظ...') : tr('حفظ الأصل'),
             style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
           ),
           style: ElevatedButton.styleFrom(

@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class UserDetails extends StatefulWidget {
   const UserDetails({super.key, required this.groupId});
@@ -116,11 +118,11 @@ class _UserDetailsState extends State<UserDetails> {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FB),
       appBar: AppBar(
-        title: const Text('تفاصيل المجموعة'),
+        title:  Text(tr('تفاصيل المجموعة')),
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'تحديث البيانات',
+            tooltip: tr('تحديث البيانات'),
             onPressed: _refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
@@ -134,13 +136,13 @@ class _UserDetailsState extends State<UserDetails> {
           }
           if (snapshot.hasError) {
             return _ErrorView(
-              message: 'تعذر تحميل بيانات المجموعة',
+              message: tr('تعذر تحميل بيانات المجموعة'),
               onRetry: _refresh,
             );
           }
           if (!snapshot.hasData || snapshot.data!.group.isEmpty) {
             return _ErrorView(
-              message: 'المجموعة غير موجودة أو تم حذفها',
+              message: tr('المجموعة غير موجودة أو تم حذفها'),
               onRetry: _refresh,
             );
           }
@@ -168,20 +170,20 @@ class _UserDetailsState extends State<UserDetails> {
           const SizedBox(height: 16),
           _buildStats(overview.sections),
           const SizedBox(height: 20),
-          const Text(
-            'بيانات المجموعة',
+           Text(
+            tr('بيانات المجموعة'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           _buildGroupFields(group, result),
           const SizedBox(height: 20),
-          const Text(
-            'المحتوى المرتبط',
+           Text(
+            tr('المحتوى المرتبط'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           if (activeSections.isEmpty)
-            const _EmptySection(message: 'لا توجد بيانات مرتبطة بهذه المجموعة')
+             _EmptySection(message: tr('لا توجد بيانات مرتبطة بهذه المجموعة'))
           else
             ...activeSections.map(
               (entry) => _buildSection(entry.key, entry.value),
@@ -222,13 +224,13 @@ class _UserDetailsState extends State<UserDetails> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'فترة السماح',
+                          tr('فترة السماح'),
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'تعديل موعد انتهاء اشتراك مالك المجموعة',
+                          tr('تعديل موعد انتهاء اشتراك مالك المجموعة'),
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: Theme.of(
@@ -244,7 +246,7 @@ class _UserDetailsState extends State<UserDetails> {
 
                   // زر التعديل
                   IconButton.filled(
-                    tooltip: 'تعديل فترة السماح',
+                    tooltip: tr('تعديل فترة السماح'),
                     onPressed: () {
                       _adjustingGracePeriod(group: group);
                     },
@@ -267,22 +269,18 @@ class _UserDetailsState extends State<UserDetails> {
   }) async {
     final adminId = group['admins'][0];
 
-    final userRef = FirebaseFirestore.instance.collection('users').doc(adminId);
-
-    final userSnap = await userRef.get();
-    final firestore = FirebaseFirestore.instance;
-    final batch = firestore.batch();
-
-    final groupsQuery = await firestore
-        .collection('groups')
-        .where('adminId', isEqualTo: adminId)
+    // [متابعة H2 — تقرير v3 Update] القراءة تبقى من العميل (صاحبها
+    // يقرأ مستنده)، أما الكتابة فانتقلت للدالة السحابية adminSetSubscription.
+    final userSnap = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(adminId)
         .get();
 
     if (!userSnap.exists) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم يتم العثور على بيانات المستخدم')),
+         SnackBar(content: Text(tr('لم يتم العثور على بيانات المستخدم'))),
       );
 
       return;
@@ -306,7 +304,6 @@ class _UserDetailsState extends State<UserDetails> {
     if (!mounted) return;
 
     DateTime selectedDate = expiredAt;
-    DateTime newDateOfRemoveGroups = selectedDate.add(Duration(days: 70));
 
     await showDialog(
       context: context,
@@ -314,16 +311,16 @@ class _UserDetailsState extends State<UserDetails> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text(
-                'تعديل موعد انتهاء الاشتراك',
+              title:  Text(
+                tr('تعديل موعد انتهاء الاشتراك'),
                 // textDirection: TextDirection.rtl,
               ),
 
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'موعد انتهاء الاشتراك الحالي:',
+                   Text(
+                    tr('موعد انتهاء الاشتراك الحالي:'),
                     // textDirection: TextDirection.rtl,
                   ),
 
@@ -359,9 +356,6 @@ class _UserDetailsState extends State<UserDetails> {
                           selectedDate.hour,
                           selectedDate.minute,
                         );
-                        newDateOfRemoveGroups = selectedDate.add(
-                          Duration(days: 70),
-                        );
                       });
                     },
                     icon: const Icon(Icons.calendar_month),
@@ -375,41 +369,48 @@ class _UserDetailsState extends State<UserDetails> {
                   onPressed: () {
                     Navigator.pop(dialogContext);
                   },
-                  child: const Text('إلغاء'),
+                  child:  Text(tr('إلغاء')),
                 ),
 
-                FilledButton(
-                  onPressed: () async {
-                    try {
-                      batch.update(userRef, {
-                        'expiredAt': Timestamp.fromDate(selectedDate),
-                        'status': '1',
-                      });
-                      for (final doc in groupsQuery.docs) {
-                        batch.update(doc.reference, {
-                          'willDeleteAt': newDateOfRemoveGroups,
-                        });
-                      }
-                      await batch.commit();
-                      if (!dialogContext.mounted) return;
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    // [متابعة H2 — تقرير v3 Update] الكتابة صارت خادمية:
+                    // قواعد H2 تمنع العميل كتابة حقول الاشتراك في
+                    // users/groups — الدالة السحابية adminSetSubscription
+                    // تتحقق من أدمن المنصة وتكتب الحقول وتمدد عمر
+                    // المجموعات وتوثق العملية في سجل التدقيق (كانت
+                    // الكتابة المباشرة من العميل ستفشل الآن برفض).
+                    final callable = FirebaseFunctions.instance.httpsCallable(
+                      'adminSetSubscription',
+                      options: HttpsCallableOptions(
+                        timeout: const Duration(seconds: 60),
+                      ),
+                    );
+                    await callable.call({
+                      'uid': adminId,
+                      'expiredAtMs': selectedDate.millisecondsSinceEpoch,
+                      'status': '1',
+                    });
+                    if (!dialogContext.mounted) return;
 
-                      Navigator.pop(dialogContext);
+                    Navigator.pop(dialogContext);
 
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('تم تعديل موعد انتهاء الاشتراك بنجاح'),
-                        ),
-                      );
-                    } catch (e) {
-                      if (!dialogContext.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                       SnackBar(
+                        content: Text(tr('تم تعديل موعد انتهاء الاشتراك بنجاح')),
+                      ),
+                    );
+                  } catch (e) {
+                    if (!dialogContext.mounted) return;
 
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text('حدث خطأ: $e')));
-                    }
-                  },
-                  child: const Text('حفظ'),
-                ),
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(trParams('حدث خطأ: {p1}', {'p1': e}))));
+                  }
+                },
+                child:  Text(tr('حفظ')),
+              ),
               ],
             );
           },
@@ -419,8 +420,8 @@ class _UserDetailsState extends State<UserDetails> {
   }
 
   Widget _buildGroupHeader(Map<String, dynamic> group) {
-    final name = _displayValue(group['name'], fallback: 'مجموعة بدون اسم');
-    final status = _displayValue(group['status'], fallback: 'غير محدد');
+    final name = _displayValue(group['name'], fallback: tr('مجموعة بدون اسم'));
+    final status = _displayValue(group['status'], fallback: tr('غير محدد'));
     return Card(
       elevation: 0,
       color: const Color(0xFF172554),
@@ -453,7 +454,7 @@ class _UserDetailsState extends State<UserDetails> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    'المعرّف: ${widget.groupId}',
+                    trParams('المعرّف: {p1}', {'p1': widget.groupId}),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: .75),
                     ),
@@ -571,11 +572,11 @@ class _UserDetailsState extends State<UserDetails> {
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   color: Colors.green,
-                  child: const Row(
+                  child:  Row(
                     children: [
                       Icon(Icons.call, color: Colors.white),
                       SizedBox(width: 8),
-                      Text('اتصال', style: TextStyle(color: Colors.white)),
+                      Text(tr('اتصال'), style: TextStyle(color: Colors.white)),
                     ],
                   ),
                 ),
@@ -615,7 +616,7 @@ class _UserDetailsState extends State<UserDetails> {
           ),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text('${documents.length} سجل'),
+        subtitle: Text(trParams('{p1} سجل', {'p1': documents.length})),
         children: documents.map(_buildDocumentTile).toList(),
       ),
     );
@@ -637,7 +638,7 @@ class _UserDetailsState extends State<UserDetails> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: visibleFields.isEmpty
-          ? Text('المعرّف: ${document.id}')
+          ? Text(trParams('المعرّف: {p1}', {'p1': document.id}))
           : Text(
               visibleFields
                   .map((entry) => '${entry.key}: ${_displayValue(entry.value)}')
@@ -744,7 +745,7 @@ class _ErrorView extends StatelessWidget {
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
+              label:  Text(tr('إعادة المحاولة')),
             ),
           ],
         ),

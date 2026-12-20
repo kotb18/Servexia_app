@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:maintenance/Store/store_order_model.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class OrderStatusBadge extends StatelessWidget {
   final OrderStatus status;
@@ -48,19 +49,19 @@ class OrderStatusBadge extends StatelessWidget {
   String _getLabel() {
     switch (status) {
       case OrderStatus.pending:
-        return 'جديد';
+        return tr('جديد');
       case OrderStatus.confirmed:
-        return 'مؤكد';
+        return tr('مؤكد');
       case OrderStatus.processing:
-        return 'قيد التجهيز';
+        return tr('قيد التجهيز');
       case OrderStatus.shipped:
-        return 'تم الشحن';
+        return tr('تم الشحن');
       case OrderStatus.delivered:
-        return 'تم التوصيل';
+        return tr('تم التوصيل');
       case OrderStatus.cancelled:
-        return 'ملغي';
+        return tr('ملغي');
       case OrderStatus.refunded:
-        return 'مسترد';
+        return tr('مسترد');
     }
   }
 }

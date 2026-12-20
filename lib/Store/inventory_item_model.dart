@@ -8,7 +8,12 @@ class InventoryItemModel {
   final String? location;
   final String? notes;
   final double price; // سعر البيع الأصلي في المخزون
-  final double coast; // تكلفة الشراء
+  final double coast; // تكلفة الشراء (حقل قديم — للتوافق)
+
+  /// [إصلاح P1-7] التكلفة الرسمية: الحقل cost أولاً ثم coast التاريخي.
+  /// لا رجوع لسعر البيع أبداً في الحسابات الرسمية.
+  double get cost => _cost;
+  final double _cost;
   final bool deleted;
   final bool isInStore; // هل ظاهر في المتجر؟
   final double? storePrice; // سعر البيع في المتجر (اختياري)
@@ -35,7 +40,8 @@ class InventoryItemModel {
     required this.createdAt,
     required this.colors,
     required this.sizes,
-  });
+    required double cost,
+  }) : _cost = cost;
 
   factory InventoryItemModel.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
@@ -47,7 +53,9 @@ class InventoryItemModel {
       location: data['location'],
       notes: data['notes'],
       price: (data['price'] ?? 0).toDouble(),
-      coast: (data['coast'] ?? 0).toDouble(),
+      cost: ((data['cost'] as num?) ?? (data['coast'] as num?) ?? 0).toDouble(),
+      coast: ((data['coast'] as num?) ?? (data['cost'] as num?) ?? 0)
+          .toDouble(),
       deleted: data['deleted'] ?? false,
       isInStore: data['isInStore'] ?? false,
       storePrice: data['storePrice']?.toDouble(),
@@ -68,7 +76,8 @@ class InventoryItemModel {
       'location': location,
       'notes': notes,
       'price': price,
-      'coast': coast,
+      'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
+      'coast': coast, // توافق مع الحقل القديم
       'deleted': deleted,
       'isInStore': isInStore,
       'storePrice': storePrice,

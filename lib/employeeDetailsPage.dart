@@ -11,6 +11,7 @@ import 'package:maintenance/homePage.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class EmployeeDetailsPage extends StatefulWidget {
   final Map<String, dynamic> employeeData;
@@ -150,19 +151,19 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         barrierDismissible: false,
         builder: (context) {
           return AlertDialog(
-            title: const Text('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط'),
-            content: const Text(
-              'لتسجيل الحضور الرجاء تحميل التطبيق (للاندرويد).',
+            title:  Text(tr('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط')),
+            content:  Text(
+              tr('لتسجيل الحضور الرجاء تحميل التطبيق (للاندرويد).'),
             ),
             actions: [
               TextButton(
-                child: const Text('الغاء'),
+                child:  Text(tr('الغاء')),
                 onPressed: () async {
                   Navigator.pop(context);
                 },
               ),
               ElevatedButton(
-                child: const Text('تحميل'),
+                child:  Text(tr('تحميل')),
                 onPressed: () async {
                   Navigator.pop(context);
                   openGooglePlay();
@@ -180,17 +181,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           barrierDismissible: false,
           builder: (context) {
             return AlertDialog(
-              title: const Text('بصمة الوجه ليست مسجله.'),
-              content: const Text('سجل بصمة الوجه الاْن.'),
+              title:  Text(tr('بصمة الوجه ليست مسجله.')),
+              content:  Text(tr('سجل بصمة الوجه الاْن.')),
               actions: [
                 TextButton(
-                  child: const Text('الغاء'),
+                  child:  Text(tr('الغاء')),
                   onPressed: () async {
                     Navigator.pop(context);
                   },
                 ),
                 ElevatedButton(
-                  child: const Text('تسجيل'),
+                  child:  Text(tr('تسجيل')),
                   onPressed: () async {
                     Navigator.pop(context);
                     FocusManager.instance.primaryFocus?.unfocus();
@@ -208,7 +209,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                         faceEmbeddingLive = result.embedding;
                         _isFaceEmbeddingFound = true;
                         _image = result.image;
-                        _showSnackBar('تم تسجيل بصمة الوجه بنجاح.');
+                        _showSnackBar(tr('تم تسجيل بصمة الوجه بنجاح.'));
                       });
                       final prefs = await SharedPreferences.getInstance();
                       await prefs.setString(
@@ -276,17 +277,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           barrierDismissible: false,
           builder: (context) {
             return AlertDialog(
-              title: const Text('تعديل صورة الوجه والبصمة'),
-              content: const Text('تعديل بصمة الوجه الاَن.'),
+              title:  Text(tr('تعديل صورة الوجه والبصمة')),
+              content:  Text(tr('تعديل بصمة الوجه الاَن.')),
               actions: [
                 TextButton(
-                  child: const Text('الغاء'),
+                  child:  Text(tr('الغاء')),
                   onPressed: () async {
                     Navigator.pop(context);
                   },
                 ),
                 ElevatedButton(
-                  child: const Text('تعديل'),
+                  child:  Text(tr('تعديل')),
                   onPressed: () async {
                     Navigator.pop(context);
 
@@ -412,7 +413,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                         // 6. رسالة نجاح
                         // =========================
 
-                        _showSnackBar('تم تسجيل بصمة الوجه بنجاح.');
+                        _showSnackBar(tr('تم تسجيل بصمة الوجه بنجاح.'));
 
                         if (!mounted) return;
 
@@ -428,7 +429,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                           isLoading = false;
                         });
 
-                        _showSnackBar('حدث خطأ أثناء تسجيل بصمة الوجه.');
+                        _showSnackBar(tr('حدث خطأ أثناء تسجيل بصمة الوجه.'));
                       }
                     } else if (mounted) {
                       setState(() {
@@ -493,8 +494,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حفظ الصلاحيات بنجاح ✅'),
+           SnackBar(
+            content: Text(tr('تم حفظ الصلاحيات بنجاح ✅')),
             backgroundColor: Colors.green,
             behavior: SnackBarBehavior.floating,
           ),
@@ -504,7 +505,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('حدث خطأ: \$e'),
+            content: Text(trParams('حدث خطأ: {p1}', {'p1': e})),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -518,7 +519,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
   }
 
   String _formatDate(Timestamp? timestamp) {
-    if (timestamp == null) return 'غير متوفر';
+    if (timestamp == null) return tr('غير متوفر');
     final date = timestamp.toDate();
     return '${date.day}/${date.month}/${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
@@ -535,8 +536,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         appBar: AppBar(
           elevation: 0,
           backgroundColor: const Color(0xFF1E3A5F),
-          title: const Text(
-            'بيانات الموظف',
+          title:  Text(
+            tr('بيانات الموظف'),
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
           ),
           centerTitle: true,
@@ -544,7 +545,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
             if (widget.isConfirmed)
               IconButton(
                 icon: const Icon(Icons.save, color: Colors.white),
-                tooltip: 'حفظ الصلاحيات',
+                tooltip: tr('حفظ الصلاحيات'),
                 onPressed: isLoading ? null : _savePermissions,
               ),
           ],
@@ -563,7 +564,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
                     // Permissions Section
                     if (widget.isConfirmed && widget.isAdmin) ...[
-                      _buildSectionTitle('صلاحيات الوصول'),
+                      _buildSectionTitle(tr('صلاحيات الوصول')),
                       const SizedBox(height: 12),
                       _buildPermissionsCard(),
                       const SizedBox(height: 24),
@@ -705,7 +706,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        employee['name'] ?? 'غير معروف',
+                        employee['name'] ?? tr('غير معروف'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
@@ -723,7 +724,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          employee['job'] ?? 'غير محدد',
+                          employee['job'] ?? tr('غير محدد'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
@@ -745,30 +746,30 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
               children: [
                 _buildDetailRow(
                   icon: Icons.badge_outlined,
-                  label: 'معرف الموظف',
-                  value: employee['id'] ?? 'غير متوفر',
+                  label: tr('معرف الموظف'),
+                  value: employee['id'] ?? tr('غير متوفر'),
                   isCopyable: true,
                 ),
                 const Divider(height: 24),
                 _buildDetailRow(
                   icon: Icons.phone_outlined,
-                  label: 'رقم الهاتف',
-                  value: employee['phone'] ?? 'غير متوفر',
+                  label: tr('رقم الهاتف'),
+                  value: employee['phone'] ?? tr('غير متوفر'),
                   isCopyable: true,
                 ),
                 const Divider(height: 24),
                 _buildDetailRow(
                   icon: Icons.calendar_today_outlined,
-                  label: 'تاريخ الانضمام',
+                  label: tr('تاريخ الانضمام'),
                   value: _formatDate(joinedAt),
                 ),
                 const Divider(height: 24),
                 _buildDetailRow(
                   icon: Icons.verified_outlined,
-                  label: 'حالة التأكيد',
+                  label: tr('حالة التأكيد'),
                   value: widget.isConfirmed
-                      ? 'تم التأكيد ✅'
-                      : 'في انتظار التأكيد ⏳',
+                      ? tr('تم التأكيد ✅')
+                      : tr('في انتظار التأكيد ⏳'),
                   valueColor: widget.isConfirmed ? Colors.green : Colors.orange,
                 ),
               ],
@@ -827,8 +828,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
             onPressed: () {
               // Copy to clipboard logic
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم النسخ ✅'),
+                 SnackBar(
+                  content: Text(tr('تم النسخ ✅')),
                   duration: Duration(seconds: 1),
                 ),
               );
@@ -957,7 +958,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         ),
       ),
       subtitle: Text(
-        value ? 'مسموح بالوصول' : 'غير مسموح',
+        value ? tr('مسموح بالوصول') : tr('غير مسموح'),
         style: TextStyle(
           fontSize: 12,
           color: value ? Colors.green[600] : Colors.grey[400],
@@ -993,7 +994,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
               )
             : const Icon(Icons.save),
         label: Text(
-          isLoading ? 'جاري الحفظ...' : 'حفظ الصلاحيات',
+          isLoading ? tr('جاري الحفظ...') : tr('حفظ الصلاحيات'),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         style: ElevatedButton.styleFrom(
@@ -1026,7 +1027,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'الموظف غير مؤكد',
+                  tr('الموظف غير مؤكد'),
                   style: TextStyle(
                     color: Colors.orange[800],
                     fontWeight: FontWeight.bold,
@@ -1035,7 +1036,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'لا يمكن إضافة صلاحيات حتى يتم تأكيد حساب الموظف',
+                  tr('لا يمكن إضافة صلاحيات حتى يتم تأكيد حساب الموظف'),
                   style: TextStyle(color: Colors.orange[600], fontSize: 13),
                 ),
               ],

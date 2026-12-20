@@ -7,6 +7,7 @@ import 'package:maintenance/admin/feedBack.dart';
 import 'package:maintenance/admin/groups.dart';
 import 'package:maintenance/admin/notificationPage.dart';
 import 'package:maintenance/admin/settingsGroups.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class MainAdmin extends StatefulWidget {
   const MainAdmin({super.key});
@@ -21,7 +22,7 @@ class _MainAdminState extends State<MainAdmin> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('لوحة تحكم الأدمن'), centerTitle: true),
+      appBar: AppBar(title:  Text(tr('لوحة تحكم الأدمن')), centerTitle: true),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Padding(
@@ -47,7 +48,7 @@ class _MainAdminState extends State<MainAdmin> {
                     children: [
                       _adminButton(
                         icon: Iconsax.message_question,
-                        title: 'الاقتراحات\nوالشكاوى',
+                        title: tr('الاقتراحات\nوالشكاوى'),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -59,7 +60,7 @@ class _MainAdminState extends State<MainAdmin> {
                       ),
                       _adminButton(
                         icon: Iconsax.message_question,
-                        title: 'متابعة الإشتراكات',
+                        title: tr('متابعة الإشتراكات'),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -69,7 +70,7 @@ class _MainAdminState extends State<MainAdmin> {
                       ),
                       _adminButton(
                         icon: Icons.group,
-                        title: 'متابعة المجموعات',
+                        title: tr('متابعة المجموعات'),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -81,7 +82,7 @@ class _MainAdminState extends State<MainAdmin> {
                       ),
                       _adminButton(
                         icon: Iconsax.notification,
-                        title: 'ارسال اشعار الى المستخدمين',
+                        title: tr('ارسال اشعار الى المستخدمين'),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -93,7 +94,7 @@ class _MainAdminState extends State<MainAdmin> {
                       ),
                       _adminButton(
                         icon: Iconsax.user,
-                        title: 'مسح السجلات المنتهية',
+                        title: tr('مسح السجلات المنتهية'),
                         onTap: () {
                           deleteExpiredAttendance(context);
                         },
@@ -101,7 +102,7 @@ class _MainAdminState extends State<MainAdmin> {
 
                       _adminButton(
                         icon: Iconsax.setting,
-                        title: 'الإعدادات',
+                        title: tr('الإعدادات'),
                         onTap: () {
                           Navigator.push(
                             context,
@@ -186,11 +187,11 @@ class _MainAdminState extends State<MainAdmin> {
     await showDialog<void>(
       context: this.context,
       builder: (dialogContext) => AlertDialog(
-        content: Text('تم مسح $deletedCount سجل حضور منتهي بنجاح'),
+        content: Text(trParams('تم مسح {p1} سجل حضور منتهي بنجاح', {'p1': deletedCount})),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('حسنًا'),
+            child:  Text(tr('حسنًا')),
           ),
         ],
       ),

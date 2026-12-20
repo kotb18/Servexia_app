@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class AdminApprovalPage extends StatefulWidget {
   final String groupId;
@@ -15,7 +16,7 @@ class _AdminApprovalPageState extends State<AdminApprovalPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('طلبات الانضمام')),
+      appBar: AppBar(title:  Text(tr('طلبات الانضمام'))),
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('teams')
@@ -29,7 +30,7 @@ class _AdminApprovalPageState extends State<AdminApprovalPage> {
           }
 
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('لا توجد طلبات حالياً'));
+            return  Center(child: Text(tr('لا توجد طلبات حالياً')));
           }
 
           final pendingMembers = snapshot.data!.docs;
@@ -68,8 +69,8 @@ class _AdminApprovalPageState extends State<AdminApprovalPage> {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('الوظيفة: ${member['job'] ?? ''}'),
-                      Text('الهاتف: ${member['phone'] ?? ''}'),
+                      Text('${tr('الوظيفة:')} ${member['job'] ?? ''}'),
+                      Text('${tr('الهاتف:')} ${member['phone'] ?? ''}'),
                     ],
                   ),
                   trailing: Row(

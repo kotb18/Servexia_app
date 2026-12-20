@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:maintenance/addAwarehouseItem.dart';
+import 'package:maintenance/branchCopy/copy_to_branch_sheet.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/invoicePage.dart';
 import 'package:maintenance/wareHouseItemeMovement.dart';
 import 'package:pdf/pdf.dart';
@@ -50,6 +52,8 @@ class _StoreScreenState extends State<StoreScreen> {
   String? selectedLocation = 'all';
   String searchText = '';
   bool deletedItems = false;
+  /// هل يمكن نسخ بيانات هذا الفرع إلى فروع أخرى؟ (مالك الفرع فقط)
+  bool _canCopyToBranch = false;
   final searchController = TextEditingController();
   TextEditingController nameController = TextEditingController();
   TextEditingController skuController = TextEditingController();
@@ -149,9 +153,9 @@ class _StoreScreenState extends State<StoreScreen> {
     AwesomeDialog(
       context: context,
       dialogType: DialogType.error,
-      title: "خطأ",
+      title: tr('خطأ'),
       desc: msg,
-      btnOkText: 'حسنـــــأً',
+      btnOkText: tr('حسنـــــأً'),
       btnOkOnPress: () {},
     ).show();
   }
@@ -189,6 +193,10 @@ class _StoreScreenState extends State<StoreScreen> {
   @override
   void initState() {
     super.initState();
+    // هل المستخدم الحالي مالك هذا الفرع؟ (لتمكين النسخ إلى فروعه الأخرى)
+    BranchCopyService().isBranchOwner(widget.groupId).then((isOwner) {
+      if (mounted) setState(() => _canCopyToBranch = isOwner);
+    });
     if (widget.invoiceType == 'شراء') {
       items = widget.itemsPurchase;
     }
@@ -287,52 +295,73 @@ class _StoreScreenState extends State<StoreScreen> {
                         title: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'المخـــــازن',
+                             Text(
+                              tr('المخـــــازن'),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 20,
                                 color: Colors.white,
                               ),
                             ),
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.2,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                              ),
-                              onPressed: () async {
-                                await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => AddInventoryItemScreen(
-                                      groupId: widget.groupId,
-                                      invoiceType: '',
-                                      isFromInvoice: false,
-                                      customerId: '',
-                                      isEditMode: false,
-                                      itemsPurchase: [],
-                                      isFromWarehouseScreen: true,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // زر نسخ كل الأصناف إلى فرع آخر (لمالك الفرع)
+                                if (_canCopyToBranch && !widget.isFromInvoice)
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.copy_all_rounded,
+                                      color: Colors.white,
+                                    ),
+                                    tooltip: tr('نسخ الأصناف إلى فرع آخر'),
+                                    onPressed: () => CopyToBranchFlow.start(
+                                      context: context,
+                                      sourceGroupId: widget.groupId,
+                                      type: BranchCopyType.inventoryItems,
+                                      itemLabel: tr('كل الأصناف المخزنية'),
                                     ),
                                   ),
-                                );
-                                _refreshItemsList();
-                              },
-                              child: const Text(
-                                'اضافة صنف جديد',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+                                const SizedBox(width: 4),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                  onPressed: () async {
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => AddInventoryItemScreen(
+                                          groupId: widget.groupId,
+                                          invoiceType: '',
+                                          isFromInvoice: false,
+                                          customerId: '',
+                                          isEditMode: false,
+                                          itemsPurchase: [],
+                                          isFromWarehouseScreen: true,
+                                        ),
+                                      ),
+                                    );
+                                    _refreshItemsList();
+                                  },
+                                  child:  Text(
+                                    tr('اضافة صنف جديد'),
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ],
                         ),
@@ -350,7 +379,7 @@ class _StoreScreenState extends State<StoreScreen> {
                               child: Chip(
                                 backgroundColor: Colors.white.withOpacity(0.2),
                                 label: Text(
-                                  '${items.length} صنف',
+                                  trParams('{p1} صنف', {'p1': items.length}),
                                   style: const TextStyle(
                                     color: Colors.black,
                                     fontWeight: FontWeight.bold,
@@ -390,7 +419,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                   !deletedItems && selectedLocation != null,
                               textAlign: TextAlign.right,
                               decoration: InputDecoration(
-                                hintText: 'ابحث باسم الصنف أو كود الصنف...',
+                                hintText: tr('ابحث باسم الصنف أو كود الصنف...'),
                                 hintStyle: TextStyle(
                                   color: textSecondary,
                                   fontSize: 14,
@@ -452,7 +481,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                   scrollDirection: Axis.horizontal,
                                   reverse: true,
                                   children: [
-                                    _buildFilterChip('الكل', 'all'),
+                                    _buildFilterChip(tr('الكل'), 'all'),
                                     ...locations.map(
                                       (loc) => _buildFilterChip(loc, loc),
                                     ),
@@ -468,7 +497,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       height: 30,
                       child: Center(
                         child: Text(
-                          'اضغط على الصنف مطولاً لمزيد من الخيارات.',
+                          tr('اضغط على الصنف مطولاً لمزيد من الخيارات.'),
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.blueAccent,
@@ -748,7 +777,7 @@ class _StoreScreenState extends State<StoreScreen> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                'محذوف',
+                                tr('محذوف'),
                                 style: TextStyle(
                                   color: dangerColor,
                                   fontSize: 11,
@@ -768,7 +797,7 @@ class _StoreScreenState extends State<StoreScreen> {
                             Colors.blue.shade700,
                           ),
                           _buildInfoChip(
-                            'السعر: ${data['price'] ?? 0}',
+                            '${tr('السعر:')} ${data['price'] ?? 0}',
                             Colors.green.shade50,
                             Colors.green.shade700,
                           ),
@@ -925,9 +954,17 @@ class _StoreScreenState extends State<StoreScreen> {
             'notes': data['notes'],
             'createdAt': FieldValue.serverTimestamp(),
             'deleted': false,
-            'coast':
-                double.tryParse(
-                  data['coast']?.toString() ?? data['price']?.toString() ?? '',
+            // [إصلاح P1-7] التكلفة الرسمية cost ← ثم coast — بلا رجوع لسعر البيع
+            'cost': double.tryParse(
+                  data['cost']?.toString() ??
+                      data['coast']?.toString() ??
+                      '',
+                ) ??
+                0.0,
+            'coast': double.tryParse(
+                  data['cost']?.toString() ??
+                      data['coast']?.toString() ??
+                      '',
                 ) ??
                 0.0,
             'isNewlyAdded': false,
@@ -972,7 +1009,8 @@ class _StoreScreenState extends State<StoreScreen> {
       text: data['price']?.toString() ?? '0',
     );
     itemBuyController = TextEditingController(
-      text: data['coast']?.toString() ?? '0',
+      // [إصلاح P1-7] التكلفة الرسمية أولاً ثم الحقل القديم
+      text: ((data['cost'] as num?) ?? (data['coast'] as num?))?.toString() ?? '0',
     );
     //  itemBuyController.clear();
 
@@ -1024,7 +1062,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'إضافة صنف للفاتورة',
+                          tr('إضافة صنف للفاتورة'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -1047,8 +1085,8 @@ class _StoreScreenState extends State<StoreScreen> {
                 textAlign: TextAlign.right,
                 decoration: InputDecoration(
                   labelText: widget.invoiceType == 'بيع'
-                      ? 'الكمية المراد بيعها'
-                      : 'الكمية المراد إضافتها',
+                      ? tr('الكمية المراد بيعها')
+                      : tr('الكمية المراد إضافتها'),
                   labelStyle: TextStyle(
                     color: widget.invoiceType == 'بيع'
                         ? accentColor
@@ -1084,12 +1122,12 @@ class _StoreScreenState extends State<StoreScreen> {
                 validator: (value) {
                   if (widget.invoiceType == 'بيع') {
                     if (value == null || value.isEmpty) {
-                      return 'من فضلك أدخل الكمية';
+                      return tr('من فضلك أدخل الكمية');
                     }
                     final enteredQuantity = double.tryParse(value);
-                    if (enteredQuantity == null) return 'أدخل قيمة رقمية صحيحة';
+                    if (enteredQuantity == null) return tr('أدخل قيمة رقمية صحيحة');
                     if (enteredQuantity > (data['quantity'] ?? 0)) {
-                      return 'لا يمكن بيع كمية أكبر من الكمية المخزنية';
+                      return tr('لا يمكن بيع كمية أكبر من الكمية المخزنية');
                     }
                   }
                   return null;
@@ -1102,7 +1140,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   keyboardType: TextInputType.number,
                   textAlign: TextAlign.right,
                   decoration: InputDecoration(
-                    labelText: 'سعر الشراء',
+                    labelText: tr('سعر الشراء'),
                     prefixIcon: Icon(Icons.attach_money, color: primaryColor),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -1130,7 +1168,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.right,
                 decoration: InputDecoration(
-                  labelText: 'سعر الوحدة',
+                  labelText: tr('سعر الوحدة'),
                   prefixIcon: Icon(Icons.sell_outlined, color: primaryColor),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -1166,7 +1204,7 @@ class _StoreScreenState extends State<StoreScreen> {
                         side: BorderSide(color: Colors.grey.shade300),
                       ),
                       child: Text(
-                        'إلغاء',
+                        tr('إلغاء'),
                         style: TextStyle(
                           color: textSecondary,
                           fontWeight: FontWeight.bold,
@@ -1217,6 +1255,9 @@ class _StoreScreenState extends State<StoreScreen> {
                             'notes': data['notes'],
                             'createdAt': FieldValue.serverTimestamp(),
                             'deleted': false,
+                            'cost': itemBuyController.text.isNotEmpty
+                                ? double.tryParse(itemBuyController.text)
+                                : 0.0,
                             'coast': itemBuyController.text.isNotEmpty
                                 ? double.tryParse(itemBuyController.text)
                                 : 0.0,
@@ -1224,7 +1265,7 @@ class _StoreScreenState extends State<StoreScreen> {
                             'quantityInStock': data['quantity'] ?? 0,
                           });
                           Navigator.pop(context);
-                          _showSnackBar('تم إضافة ${data['name']} للفاتورة');
+                          _showSnackBar('${tr('تم إضافة')} ${data['name']} للفاتورة');
                         }
                       },
                       style: ElevatedButton.styleFrom(
@@ -1236,8 +1277,8 @@ class _StoreScreenState extends State<StoreScreen> {
                         ),
                         elevation: 0,
                       ),
-                      child: const Text(
-                        'إضافة للفاتورة',
+                      child:  Text(
+                        tr('إضافة للفاتورة'),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
@@ -1262,7 +1303,7 @@ class _StoreScreenState extends State<StoreScreen> {
       itemCounters.remove(sku);
       buttonText = ' اضافة ${selectedIds.length} عنصر';
     });
-    _showSnackBar('تم إزالة الصنف');
+    _showSnackBar(tr('تم إزالة الصنف'));
   }
 
   Widget _buildInvoiceActionBar() {
@@ -1284,8 +1325,8 @@ class _StoreScreenState extends State<StoreScreen> {
             ElevatedButton.icon(
               onPressed: _handleScan,
               icon: const Icon(Icons.qr_code_scanner, size: 22),
-              label: const Text(
-                'امسح الباركود',
+              label:  Text(
+                tr('امسح الباركود'),
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
@@ -1306,7 +1347,7 @@ class _StoreScreenState extends State<StoreScreen> {
               child: ElevatedButton.icon(
                 onPressed: () async {
                   if (items.isEmpty) {
-                    _showSnackBar('لم يتم اختيار أي صنف', isError: true);
+                    _showSnackBar(tr('لم يتم اختيار أي صنف'), isError: true);
                     return;
                   }
                   if (widget.invoiceType == 'بيع') {
@@ -1314,7 +1355,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       if ((item['quantity'] ?? 0) >
                           (item['quantityInStock'] ?? 0)) {
                         _showSnackBar(
-                          'الكمية المطلوبة للصنف ${item['name']} أكبر من الكمية المخزنية',
+                          '${tr('الكمية المطلوبة للصنف')} ${item['name']} أكبر من الكمية المخزنية',
                           isError: true,
                         );
                         return;
@@ -1350,7 +1391,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 },
                 icon: const Icon(Icons.check_circle_outline, size: 22),
                 label: Text(
-                  items.isEmpty ? 'اختر أصنافاً' : 'اضافة ${items.length} عنصر',
+                  items.isEmpty ? tr('اختر أصنافاً') : trParams('اضافة {p1} عنصر', {'p1': items.length}),
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
@@ -1396,8 +1437,8 @@ class _StoreScreenState extends State<StoreScreen> {
             ElevatedButton.icon(
               onPressed: _handleScan,
               icon: const Icon(Icons.qr_code_scanner, size: 22),
-              label: const Text(
-                'امسح الباركود',
+              label:  Text(
+                tr('امسح الباركود'),
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
@@ -1432,21 +1473,21 @@ class _StoreScreenState extends State<StoreScreen> {
                         .toList();
                     Navigator.pop(context);
                     if (currentItems.isEmpty) {
-                      _showSnackBar('لا توجد بيانات لتصديرها', isError: true);
+                      _showSnackBar(tr('لا توجد بيانات لتصديرها'), isError: true);
                       return;
                     }
                     generateInventoryPdf(currentItems);
                   } catch (e) {
                     Navigator.pop(context);
                     _showSnackBar(
-                      'حدث خطأ أثناء جلب البيانات: $e',
+                      trParams('حدث خطأ أثناء جلب البيانات: {p1}', {'p1': e}),
                       isError: true,
                     );
                   }
                 },
                 icon: const Icon(Icons.picture_as_pdf, size: 22),
-                label: const Text(
-                  'تقرير PDF',
+                label:  Text(
+                  tr('تقرير PDF'),
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -1491,7 +1532,7 @@ class _StoreScreenState extends State<StoreScreen> {
 
     final String raw = scanResult['raw'] ?? '';
     if (raw.isEmpty) {
-      _showError("لم يتم قراءة أي بيانات");
+      _showError(tr('لم يتم قراءة أي بيانات'));
       return;
     }
 
@@ -1555,7 +1596,7 @@ class _StoreScreenState extends State<StoreScreen> {
           );
 
           if (index == -1) {
-            _showError("المنتج غير موجود في القائمة");
+            _showError(tr('المنتج غير موجود في القائمة'));
             return;
           }
 
@@ -1587,6 +1628,9 @@ class _StoreScreenState extends State<StoreScreen> {
               'notes': itemData['notes'],
               'createdAt': FieldValue.serverTimestamp(),
               'deleted': false,
+              'cost': itemBuyController.text.isNotEmpty
+                  ? double.tryParse(itemBuyController.text)
+                  : 0.0,
               'coast': itemBuyController.text.isNotEmpty
                   ? double.tryParse(itemBuyController.text)
                   : 0.0,
@@ -1615,12 +1659,12 @@ class _StoreScreenState extends State<StoreScreen> {
 
     if (raw.startsWith("http")) {
       skuController.text = raw;
-      _showSnackBar("تم قراءة رابط، تأكد من استخدامه بشكل صحيح");
+      _showSnackBar(tr('تم قراءة رابط، تأكد من استخدامه بشكل صحيح'));
       return;
     }
 
     nameController.text = raw;
-    _showSnackBar("تم ملء الاسم من الكود، راجع البيانات");
+    _showSnackBar(tr('تم ملء الاسم من الكود، راجع البيانات'));
   }
 
   Widget _buildEmptySearch() {
@@ -1639,7 +1683,7 @@ class _StoreScreenState extends State<StoreScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            'اختر "الكل" أو موقع المخزن',
+            tr('اختر "الكل" أو موقع المخزن'),
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -1648,7 +1692,7 @@ class _StoreScreenState extends State<StoreScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'لعرض الأصناف المتاحة في المخزن',
+            tr('لعرض الأصناف المتاحة في المخزن'),
             style: TextStyle(fontSize: 14, color: textSecondary),
           ),
         ],
@@ -1676,7 +1720,7 @@ class _StoreScreenState extends State<StoreScreen> {
           ),
           const SizedBox(height: 24),
           Text(
-            !deletedItems ? 'لا توجد أصناف' : 'لا توجد أصناف محذوفة',
+            !deletedItems ? tr('لا توجد أصناف') : tr('لا توجد أصناف محذوفة'),
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -1711,7 +1755,7 @@ Future<void> generateInventoryPdf(List<Map<String, dynamic>> itemsList) async {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    "تقرير الأصناف المخزنية",
+                    tr('تقرير الأصناف المخزنية'),
                     style: pw.TextStyle(
                       fontSize: 20,
                       fontWeight: pw.FontWeight.bold,
@@ -1719,13 +1763,13 @@ Future<void> generateInventoryPdf(List<Map<String, dynamic>> itemsList) async {
                     ),
                   ),
                   pw.Text(
-                    "تاريخ التقرير: $todayDate",
+                    trParams('تاريخ التقرير: {p1}', {'p1': todayDate}),
                     style: const pw.TextStyle(fontSize: 12),
                   ),
                 ],
               ),
               pw.Text(
-                "إجمالي الأصناف: ${itemsList.length}",
+                trParams('إجمالي الأصناف: {p1}', {'p1': itemsList.length}),
                 style: const pw.TextStyle(fontSize: 12),
               ),
             ],
@@ -1750,12 +1794,12 @@ Future<void> generateInventoryPdf(List<Map<String, dynamic>> itemsList) async {
               ),
               cellStyle: const pw.TextStyle(fontSize: 10),
               headers: [
-                'ملاحظات',
-                'المخزن',
-                'الكمية',
-                'الوحدة',
-                'كود الصنف',
-                'اسم الصنف',
+                tr('ملاحظات'),
+                tr('المخزن'),
+                tr('الكمية'),
+                tr('الوحدة'),
+                tr('كود الصنف'),
+                tr('اسم الصنف'),
               ],
               data: itemsList
                   .map(
@@ -1787,7 +1831,7 @@ Future<void> generateInventoryPdf(List<Map<String, dynamic>> itemsList) async {
           alignment: pw.Alignment.center,
           margin: const pw.EdgeInsets.only(top: 10),
           child: pw.Text(
-            "صفحة ${context.pageNumber} من ${context.pagesCount}",
+            trParams('صفحة {p1} من {p2}', {'p1': context.pageNumber, 'p2': context.pagesCount}),
             style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
           ),
         ),

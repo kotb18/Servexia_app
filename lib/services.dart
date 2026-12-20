@@ -1,4 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:maintenance/accounts/accounting_models.dart';
+import 'package:maintenance/accounts/accounting_service.dart';
+import 'package:maintenance/accounts/audit_service.dart';
+import 'package:maintenance/accounts/monthly_totals_service.dart';
 import 'models.dart';
 
 /// خدمة Firebase للتعامل مع الفواتير مع دعم Pagination
@@ -233,18 +238,329 @@ class InvoiceService {
     }
   }
 
-  /// حذف فاتورة
+  /// حذف فاتورة + حذف قيدها المحاسبي التلقائي المرتبط بها.
+  ///
+  /// [إصلاح P0-2 — منع حذف الفواتير المرحّلة]
+  /// الفاتورة التي لها قيد محاسبي مُرحّل (auto_{invoiceId}) لا تُحذف —
+  /// لأن الحذف السابق كان يمسح المستند ويحاول حذف القيد بطريقة
+  /// best-effort بدون عكس حركة المخزون ولا الأقساط، فيتلف التاريخ
+  /// المحاسبي والمخزني.
+  ///
+  /// المسار الصحيح للفاتورة المرحّلة هو [cancelInvoice] (قيد عكسي +
+  /// إعادة المخزون + سجل سبب واسم المنفذ) أو إصدار مرتجع.
+  ///
+  /// يبقى الحذف المباشر مسموحاً فقط للفواتير غير المرحّلة (عروض
+  /// الأسعار والفواتير الصفرية والفواتير قبل تفعيل النظام المحاسبي).
   Future<bool> deleteInvoice(String groupId, String invoiceId) async {
     try {
-      await _firestore
+      // (1) قراءة الفاتورة والتحقق من حالتها
+      final invoiceDoc = await _firestore
           .collection('invoices')
           .doc(groupId)
           .collection('items')
           .doc(invoiceId)
-          .delete();
+          .get();
+      if (!invoiceDoc.exists) return false;
+      final invoiceData = invoiceDoc.data()!;
+      if (invoiceData['isCancelled'] == true) {
+        throw StateError(
+            'الفاتورة ملغاة — سجلها محفوظ في الدفاتر ولا يمكن حذفه.');
+      }
+
+      // (2) منع حذف أي فاتورة مُرحّلة إلى النظام المحاسبي
+      final accountingActive =
+          await AccountingService.isInitializedSafe(groupId);
+      if (accountingActive) {
+        final entryDoc = await AccountingService.entriesRef(groupId)
+            .doc('auto_$invoiceId')
+            .get();
+        if (entryDoc.exists) {
+          throw StateError(
+              'لا يمكن حذف فاتورة مُرحّلة إلى النظام المحاسبي '
+              '(لها قيد في دفتر اليومية). '
+              'المسار الصحيح: إلغاء الفاتورة بقيد عكسي أو إصدار مرتجع.');
+        }
+      }
+
+      // (3) فاتورة غير مرحّلة: الحذف آمن (عرض سعر/صفرية/قبل التفعيل)
+      // [مراجعة ثانية] لا محاولة حذف قيد: القواعد تمنع حذف القيود
+      // نهائياً (التاريخ المالي دائم)، وحذف مستند غير موجود يرفضه
+      // Firebase أيضاً — الفحص في (2) ضمن أن لا قيد لهذه الفاتورة.
+      // الحالات التاريخية النادرة (قيد بلا فاتورة) تُعالج بالإبطال
+      // الموثق من شاشة فحص الاتساق لا بالحذف.
+      if (accountingActive) {
+        final recheck = await AccountingService.entriesRef(groupId)
+            .doc('auto_$invoiceId')
+            .get();
+        if (recheck.exists) {
+          throw StateError(
+              'ظهر قيد للفاتورة أثناء الحذف — استخدم الإلغاء بقيد عكسي بدل الحذف.');
+        }
+      }
+      await invoiceDoc.reference.delete();
+      // [إصلاح خطة 8] سجل تدقيق لحذف فاتورة غير مرحّلة
+      await AuditService.log(groupId,
+          action: AuditService.invoiceDeleted,
+          details: 'حذف فاتورة غير مرحّلة '
+              '"${(invoiceData['invoiceNumber'] ?? '').toString()}" '
+              '(${(invoiceData['type'] ?? '').toString()})',
+          affectedIds: {'invoice': invoiceId});
       return true;
+    } on StateError {
+      rethrow; // رسائل الحماية تصل للمستخدم كما هي
     } catch (e) {
       print('خطأ في حذف الفاتورة: $e');
+      return false;
+    }
+  }
+
+  /// [إصلاح P0-2 + خطة 1-2] إلغاء فاتورة مرحّلة بمسار محاسبي سليم:
+  ///  1. قيد عكسي (cancel_{invoiceId}) يعكس كل سطور قيد الفاتورة الأصلي.
+  ///  2. عكس حركة المخزون: إعادة الكميات المباعة وخصم المشتراة
+  ///     مع تسجيل حركة مخزنية موثّقة باسم الملغي.
+  ///  3. عكس أثر المرتجع على الفاتورة الأصل إن كانت الفاتورة مرتجعاً.
+  ///  4. وسم الفاتورة (isCancelled) مع السبب واسم المنفذ والوقت —
+  ///     لا حذف فيُحفظ التاريخ المحاسبي كاملاً.
+  ///  5. توثيق العملية في سجل التدقيق.
+  Future<bool> cancelInvoice(
+    String groupId,
+    String invoiceId, {
+    required String reason,
+  }) async {
+    try {
+      if (reason.trim().isEmpty) {
+        throw StateError('سبب إلغاء الفاتورة مطلوب للتدقيق.');
+      }
+      final user = FirebaseAuth.instance.currentUser;
+      final performedByName =
+          user?.displayName ?? user?.email ?? user?.uid ?? '';
+
+      final invoiceRef = _firestore
+          .collection('invoices')
+          .doc(groupId)
+          .collection('items')
+          .doc(invoiceId);
+      final invoiceDoc = await invoiceRef.get();
+      if (!invoiceDoc.exists) {
+        throw StateError('الفاتورة غير موجودة.');
+      }
+      final invoiceData = invoiceDoc.data()!;
+      if (invoiceData['isCancelled'] == true) {
+        throw StateError('الفاتورة ملغاة بالفعل.');
+      }
+
+      final firestore = _firestore;
+      await firestore.runTransaction((transaction) async {
+        // (0) [إصلاح L1 — تقرير المراجعة الثالثة] حمايات قبل التنفيذ
+        // (أ) لا إلغاء فاتورة عليها أقساط محصّلة أو سندات متحصّلة —
+        //     كان الإلغاء يزيل الدين من الدفاتر ويترك النقد المحصل
+        //     بلا عكس — عجز سري وغير موثق. يجب أولاً عكس سندات
+        //     التحصيل (إلغاء السند) ثم إلغاء الفاتورة.
+        final collectedInstallments =
+            ((invoiceData['installments'] as List<dynamic>? ?? [])
+                    .whereType<Map>()
+                    .where((i) => (i['status'] ?? '').toString() == 'تم')
+                    .length);
+        if (collectedInstallments > 0) {
+          throw StateError(
+              'لا يمكن إلغاء فاتورة عليها {n} قسطاً محصّلاً — عكس سندات التحصيل أولاً (إلغاء السند) ثم أعد إلغاء الفاتورة، '
+                  'حتى لا يزول الدين من الدفاتر ويبقى النقد المحصل بلا عكس.'
+                  .replaceAll('{n}', '$collectedInstallments'));
+        }
+
+        // ============ [إصلاح N2 — تقرير v3 Update] ============
+        // كل قراءات المعاملة أولاً ثم كل كتاباتها: كانت قراءات المخزون
+        // (خطوة 3) والفاتورة الأصلية للمرتجع (خطوة 4) تحدث **بعد**
+        // كتابة قيد الإلغاء (خطوة 2)، وقراءة أي مستند بعد كتابة داخل
+        // معاملة Firestore تُرفض على نسخة الويب — فيفشل إلغاء الفاتورة
+        // كله. أُعيد ترتيب المراحل: القيود (القيد الأصلي، المخزون،
+        // الفاتورة الأصلية) ثم الكتابات (القيد العكسي والمخزون والوسوم).
+
+        // (1) قراءة القيد الأصلي داخل المعاملة
+        final entryRef =
+            AccountingService.entriesRef(groupId).doc('auto_$invoiceId');
+        final entrySnap = await transaction.get(entryRef);
+
+        // (2) بناء قيد عكسي إن وُجد قيد أصلي (بناء فقط — الكتابة بعد
+        //     اكتمال كل القراءات في خطوة 2-ب أدناه)
+        Map<String, dynamic>? cancelData;
+        if (entrySnap.exists) {
+          cancelData = AccountingService.buildCancellationEntryData(
+            invoiceId: invoiceId,
+            originalEntryData: entrySnap.data()!,
+            reason: reason,
+            performedByName: performedByName,
+          );
+        }
+
+        // (3-أ) عكس حركة المخزون: حساب الدلتا لكل صنف وقراءة المخزون
+        //      للأصناف التي ستُرد منها كمية — **قبل أي كتابة** [إصلاح N2]
+        final type = (invoiceData['type'] ?? '').toString();
+        final items = (invoiceData['items'] as List<dynamic>? ?? [])
+            .whereType<Map>()
+            .toList();
+        final stockRefs =
+            <String, DocumentReference<Map<String, dynamic>>>{};
+        final stockItems = <Map<String, dynamic>>[];
+        final deltas = <double>[];
+        for (final raw in items) {
+          final item = Map<String, dynamic>.from(raw);
+          final itemId = (item['itemId'] ?? '').toString();
+          final qty = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+          if (itemId.isEmpty || qty <= 0) continue;
+          final stockRef = firestore
+              .collection('inventory')
+              .doc(groupId)
+              .collection('items')
+              .doc(itemId);
+
+          double delta = 0; // انعكاس الكمية حسب نوع الفاتورة/المرتجع
+          if (type == 'بيع') {
+            delta = qty; // إعادة ما صُرف للبيع
+          } else if (type == 'شراء') {
+            delta = -qty; // رد ما أُضيف بالشراء
+          } else if (type == 'مرتجع بيع') {
+            delta = -qty; // عكس إعادة البضاعة
+          } else if (type == 'مرتجع شراء') {
+            delta = qty; // عكس رد البضاعة للمورد
+          } else {
+            continue;
+          }
+
+          // [إصلاح L1 — تقرير المراجعة الثالثة] فحص الكمية السالبة
+          // **داخل المعاملة** وليس بعدها: إلغاء شراء (أو مرتجع بيع)
+          // قد يجعل المخزون سالباً إذا صُرفت البضاعة بعد قيدها —
+          // الفحص كان بعد المعاملة فيُرفض الإلغاء بعد تنفيذ جزء منه.
+          if (delta < 0) {
+            final stockSnap = await transaction.get(stockRef);
+            final available =
+                (stockSnap.data()?['quantity'] as num?)?.toDouble() ?? 0;
+            if (available < qty) {
+              throw StateError(
+                  'لا يمكن إلغاء الفاتورة — الكمية المتاحة من '
+                  '${(item['name'] ?? itemId).toString()} في المخزون '
+                  '(${available.toStringAsFixed(2)}) أقل من الكمية '
+                  'المراد ردها (${qty.toStringAsFixed(2)}) — صُرفت بضاعة أحدث، '
+                  'راجع حركات المخزون أولاً.');
+            }
+          }
+
+          stockRefs[itemId] = stockRef;
+          stockItems.add(item);
+          deltas.add(delta);
+        }
+
+        // (4-أ) قراءة الفاتورة الأصلية للمرتجع وحساب الكميات المحدثة —
+        //      **قبل أي كتابة** [إصلاح N2]
+        final originalInvoiceId =
+            (invoiceData['originalInvoiceId'] ?? '').toString();
+        final isReturn = type.startsWith('مرتجع');
+        DocumentReference<Map<String, dynamic>>? originalRef;
+        Map<String, dynamic>? updatedReturned;
+        if (isReturn && originalInvoiceId.isNotEmpty) {
+          originalRef = firestore
+              .collection('invoices')
+              .doc(groupId)
+              .collection('items')
+              .doc(originalInvoiceId);
+          final originalSnap = await transaction.get(originalRef);
+          if (originalSnap.exists) {
+            final originalData = originalSnap.data()!;
+            final returnedQty =
+                (originalData['returnedQuantities'] as Map<String, dynamic>? ?? {});
+            final updated = Map<String, dynamic>.from(returnedQty);
+            for (final raw in items) {
+              final item = Map<String, dynamic>.from(raw);
+              final itemId = (item['itemId'] ?? '').toString();
+              final qty = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+              if (itemId.isEmpty) continue;
+              final prev = (updated[itemId] as num?)?.toDouble() ?? 0;
+              final remaining = (prev - qty).clamp(0, double.infinity);
+              if (remaining <= 0) {
+                updated.remove(itemId);
+              } else {
+                updated[itemId] = remaining;
+              }
+            }
+            updatedReturned = updated;
+          }
+        }
+
+        // ===== الكتابات — بعد اكتمال كل القراءات =====
+
+        // (2-ب) كتابة القيد العكسي (فاتورة مرحّلة) + المجاميع الشهرية
+        if (cancelData != null) {
+          transaction.set(
+              AccountingService.entriesRef(groupId).doc('cancel_$invoiceId'),
+              cancelData);
+          // [إصلاح M7] المجاميع الشهرية — قيد الإلغاء قيد حقيقي
+          final cancelLines =
+              (cancelData['lines'] as List<dynamic>? ?? [])
+                  .whereType<Map>()
+                  .map((l) =>
+                      JournalLineModel.fromMap(Map<String, dynamic>.from(l)))
+                  .toList();
+          final cancelDate = DateTime.tryParse(
+                  (cancelData['date'] ?? '').toString()) ??
+              DateTime.now();
+          await MonthlyTotalsService.applyLinesInTransaction(
+              transaction, groupId, cancelDate, cancelLines);
+        }
+
+        // (3-ب) خصم/إعادة كميات المخزون + سجل حركة معكوس لكل صنف
+        for (var i = 0; i < stockItems.length; i++) {
+          final item = stockItems[i];
+          final itemId = (item['itemId'] ?? '').toString();
+          final qty = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+          final delta = deltas[i];
+          final stockRef = stockRefs[itemId]!;
+          transaction.update(stockRef, {
+            'quantity': FieldValue.increment(delta),
+          });
+          transaction.set(stockRef.collection('movements').doc(), {
+            'type': delta > 0 ? 'in' : 'out',
+            'qty': qty,
+            'unit': (item['unit'] ?? 'unit').toString(),
+            'note': 'عكس حركة إلغاء الفاتورة '
+                '${(invoiceData['invoiceNumber'] ?? '').toString()} — $reason',
+            'createdBy': performedByName,
+            'createdAt': FieldValue.serverTimestamp(),
+            'invoiceId': invoiceId,
+          });
+        }
+
+        // (4-ب) عكس أثر المرتجع على الفاتورة الأصلية
+        if (originalRef != null && updatedReturned != null) {
+          transaction.update(originalRef, {
+            'returnedQuantities': updatedReturned,
+            'returnIds': FieldValue.arrayRemove([invoiceId]),
+          });
+        }
+
+        // (5) وسم الفاتورة كملغاة (بدون حذف — حفاظاً على التاريخ)
+        transaction.update(invoiceRef, {
+          'isCancelled': true,
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'cancelledBy': performedByName,
+          'cancelReason': reason.trim(),
+        });
+      });
+
+      // (6) سجل التدقيق
+      await AuditService.log(
+        groupId,
+        action: AuditService.invoiceCancelled,
+        details: 'إلغاء الفاتورة '
+            '"${(invoiceData['invoiceNumber'] ?? '').toString()}" '
+            '(${(invoiceData['type'] ?? '').toString()}) — السبب: $reason'
+            '${performedByName.isEmpty ? '' : ' — بواسطة: $performedByName'}',
+        affectedIds: {'invoice': invoiceId},
+      );
+      return true;
+    } on StateError {
+      rethrow;
+    } catch (e) {
+      print('خطأ في إلغاء الفاتورة: $e');
       return false;
     }
   }

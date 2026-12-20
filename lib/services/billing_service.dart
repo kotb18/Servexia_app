@@ -1,28 +1,41 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
-import 'package:maintenance/Subscruption/plan_service.dart';
 import 'package:maintenance/homePage.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/workSpace.dart';
 
+/// ==================== خدمة الاشتراكات والدفع ====================
+///
+/// [إصلاح H2 — تقرير المراجعة الثالثة] كان التفعيل يتم محلياً من
+/// التطبيق (_activateSubscriptionForTesting) بلا تحقق من Google Play
+/// — يستطيع مستخدم تقني رفع باقته بنفسه، والقواعد كانت تسمح له
+/// بتعديل حقول الباقة في مستنده.
+///
+/// الآن مسار واحد فقط: بعد الشراء يُرسل معرف المنتج ورمز الشراء
+/// (purchaseToken) إلى Cloud Function «verifyGooglePlayPurchase»
+/// التي تتحقق من الرمز عبر Google Play Developer API ثم تكتب حقول
+/// الباقة في users/{uid} وgroups — والقواعد تمنع العميل كتابة هذه
+/// الحقول إطلاقاً (انظر firestore.rules — [إصلاح H2]).
+///
+/// إن فشل التحقق **لا تُكتمل** عملية الشراء في المتجر (completePurchase
+/// لن يُستدعى) فتعيد Google Play تسليم حدث الشراء لاحقاً (عند فتح
+/// التطبيق أو "استعادة المشتريات") — لا اشتراك بلا تحقق.
 class BillingService extends ChangeNotifier {
   BillingService({
-    FirebaseFirestore? firestore,
+    FirebaseFunctions? functions,
     FirebaseAuth? auth,
     InAppPurchase? inAppPurchase,
-    PlanService? planService,
-  }) : _firestore = firestore ?? FirebaseFirestore.instance,
+  }) : _functions = functions ?? FirebaseFunctions.instance,
        _auth = auth ?? FirebaseAuth.instance,
-       _iap = inAppPurchase ?? InAppPurchase.instance,
-       _planService = planService ?? PlanService();
+       _iap = inAppPurchase ?? InAppPurchase.instance;
 
-  final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
   final FirebaseAuth _auth;
   final InAppPurchase _iap;
-  final PlanService _planService;
 
   StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
   final Map<String, ProductDetails> _products = {};
@@ -48,20 +61,20 @@ class BillingService extends ChangeNotifier {
       isAvailable = await _iap.isAvailable();
 
       if (!isAvailable) {
-        errorMessage = 'Google Play Billing غير متاح حاليًا.';
+        errorMessage = tr('Google Play Billing غير متاح حاليًا.');
         return;
       }
 
       _purchaseSubscription = _iap.purchaseStream.listen(
         _onPurchaseUpdated,
         onError: (Object error) {
-          errorMessage = 'حدث خطأ في خدمة الدفع.';
+          errorMessage = tr('حدث خطأ في خدمة الدفع.');
           debugPrint('Billing stream error: $error');
           notifyListeners();
         },
       );
     } catch (error, stackTrace) {
-      errorMessage = 'تعذر تهيئة الاشتراك.';
+      errorMessage = tr('تعذر تهيئة الاشتراك.');
       debugPrint('Billing init error: $error');
       debugPrintStack(stackTrace: stackTrace);
     } finally {
@@ -102,7 +115,7 @@ class BillingService extends ChangeNotifier {
         debugPrint('Products not found: ${response.notFoundIDs}');
       }
     } catch (error, stackTrace) {
-      errorMessage = 'تعذر تحميل أسعار الاشتراكات.';
+      errorMessage = tr('تعذر تحميل أسعار الاشتراكات.');
       debugPrint('Load products error: $error');
       debugPrintStack(stackTrace: stackTrace);
     } finally {
@@ -115,13 +128,13 @@ class BillingService extends ChangeNotifier {
     final product = productFor(productId);
 
     if (product == null) {
-      errorMessage = 'هذا الاشتراك غير متاح حاليًا.';
+      errorMessage = tr('هذا الاشتراك غير متاح حاليًا.');
       notifyListeners();
       return false;
     }
 
     if (_auth.currentUser == null) {
-      errorMessage = 'يجب تسجيل الدخول قبل شراء الاشتراك.';
+      errorMessage = tr('يجب تسجيل الدخول قبل شراء الاشتراك.');
       notifyListeners();
       return false;
     }
@@ -145,7 +158,7 @@ class BillingService extends ChangeNotifier {
     } catch (error) {
       _pendingPurchasePeriods.remove(productId);
       isPurchasePending = false;
-      errorMessage = 'تعذر بدء عملية الشراء.';
+      errorMessage = tr('تعذر بدء عملية الشراء.');
       debugPrint('Buy error: $error');
       notifyListeners();
       return false;
@@ -158,7 +171,7 @@ class BillingService extends ChangeNotifier {
     try {
       await _iap.restorePurchases();
     } catch (error, stackTrace) {
-      errorMessage = 'تعذر استعادة المشتريات.';
+      errorMessage = tr('تعذر استعادة المشتريات.');
       debugPrint('Restore purchases error: $error');
       debugPrintStack(stackTrace: stackTrace);
       notifyListeners();
@@ -189,7 +202,7 @@ class BillingService extends ChangeNotifier {
           case PurchaseStatus.error:
             isPurchasePending = false;
             _pendingPurchasePeriods.remove(purchase.productID);
-            errorMessage = purchase.error?.message ?? 'فشل إتمام الشراء.';
+            errorMessage = purchase.error?.message ?? tr('فشل إتمام الشراء.');
             debugPrint('Purchase error: ${purchase.error}');
             break;
 
@@ -200,10 +213,16 @@ class BillingService extends ChangeNotifier {
             break;
         }
       } catch (error, stackTrace) {
+        // [إصلاح H2] فشل التحقق الخادمي: الشراء **لا يُكتمل** —
+        // سيُعاد تسليم حدث الشراء من Google Play لاحقاً حتى ينجح
+        // التحقق (لا اشتراك بلا تحقق، ولا خسارة للدفع).
         isPurchasePending = false;
-        _pendingPurchasePeriods.remove(purchase.productID);
-        errorMessage = 'تعذر تفعيل الاشتراك بعد الشراء.';
-        debugPrint('Purchase handling error: $error');
+        errorMessage =
+            tr(
+              'تعذر التحقق من الشراء لدى Google Play — سيُعاد التحقق تلقائياً. تفاصيل: ',
+            ) +
+            error.toString();
+        debugPrint('Purchase verification error: $error');
         debugPrintStack(stackTrace: stackTrace);
       } finally {
         if (canCompletePurchase && purchase.pendingCompletePurchase) {
@@ -219,144 +238,42 @@ class BillingService extends ChangeNotifier {
     }
   }
 
+  /// [إصلاح H2] التحقق الخادمي: إرسال رمز الشراء إلى Cloud Function
+  /// «verifyGooglePlayPurchase» — الدالة تتحقق لدى Google Play
+  /// Developer API ثم تكتب حقول الباقة (العميل لا يكتبها أبداً).
   Future<void> _handleSuccessfulPurchase(PurchaseDetails purchase) async {
     final user = _auth.currentUser;
     if (user == null) {
       throw StateError('لا يوجد مستخدم مسجل الدخول.');
     }
 
-    // هذا مسار محلي تجريبي فقط. في الإنتاج يجب التحقق من purchaseToken
-    // على خادم موثوق قبل تعديل بيانات صلاحيات المستخدم.
-    await _activateSubscriptionForTesting(user.uid, purchase.productID);
-  }
+    final purchaseToken =
+        purchase.verificationData.serverVerificationData.isNotEmpty
+        ? purchase.verificationData.serverVerificationData
+        : purchase.verificationData.localVerificationData;
 
-  Future<void> _activateSubscriptionForTesting(
-    String uid,
-    String productId,
-  ) async {
-    // لا نفترض أن عملية الشراء بدأت من التطبيق؛ قد تكون عملية استعادة،
-    // لذا نبحث عن المنتج في الباقات الشهرية والسنوية معًا.
-    final results = await Future.wait([
-      _planService.getActiveIDPlansYearly(productId),
-      _planService.getActiveIDPlansMonthly(productId),
-    ]);
-
-    final plans = [...results[0], ...results[1]];
-    final normalizedProductId = productId.trim();
-    final matchingPlans = plans.where((plan) {
-      return plan.yearlyProductId.trim() == normalizedProductId ||
-          plan.monthlyProductId.trim() == normalizedProductId;
-    }).toList();
-
-    if (matchingPlans.isEmpty) {
-      throw StateError('لا توجد باقة نشطة مرتبطة بمعرّف المنتج $productId.');
+    if (purchaseToken.isEmpty) {
+      throw StateError('رمز التحقق من الشراء غير متوفر — لا يمكن التفعيل.');
     }
 
-    final plan = matchingPlans.first;
-    final isYearly = plan.yearlyProductId.trim() == normalizedProductId;
-    final isMonthly = plan.monthlyProductId.trim() == normalizedProductId;
-
-    if (isYearly == isMonthly) {
-      throw StateError('معرّف المنتج غير فريد أو لا يطابق مدة اشتراك واضحة.');
-    }
-
-    final requestedPeriod = _pendingPurchasePeriods[productId];
-    if (requestedPeriod != null && requestedPeriod != isYearly) {
-      throw StateError('مدة الاشتراك لا تطابق معرّف المنتج المحدد.');
-    }
-
-    final now = DateTime.now().toUtc();
-    final expiredAt = _subscriptionExpiry(now, isYearly);
-    final willDeleteAt = now.add(const Duration(days: 100));
-
-    final userRef = _firestore.collection('users').doc(uid);
-    final groupsSnapshot = await _firestore
-        .collection('groups')
-        .where('adminId', isEqualTo: uid)
-        .get();
-    final groupRefs = groupsSnapshot.docs.map((doc) => doc.reference).toList();
-
-    await _commitUserAndGroups(
-      userRef: userRef,
-      groupRefs: groupRefs,
-      productId: productId,
-      planFields: {
-        'maxGroups': plan.maxGroups,
-        'maxInventoryItems': plan.maxInventoryItems,
-        'maxInvoicesPerMonth': plan.maxInvoicesPerMonth,
-        'maxAssets': plan.maxAssets,
-        'maxMembers': plan.maxMembers,
-        'id': plan.id,
-      },
-      expiredAt: expiredAt,
-      willDeleteAt: willDeleteAt,
+    final callable = _functions.httpsCallable(
+      'verifyGooglePlayPurchase',
+      options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
     );
-  }
+    final result = await callable.call(<String, dynamic>{
+      'productId': purchase.productID,
+      'purchaseToken': purchaseToken,
+    });
 
-  DateTime _subscriptionExpiry(DateTime start, bool isYearly) {
-    final firstOfTargetMonth = isYearly
-        ? DateTime.utc(start.year + 1, start.month, 1)
-        : DateTime.utc(start.year, start.month + 1, 1);
-    final lastDay = DateTime.utc(
-      firstOfTargetMonth.year,
-      firstOfTargetMonth.month + 1,
-      0,
-    ).day;
-    final day = start.day > lastDay ? lastDay : start.day;
-
-    return DateTime.utc(
-      firstOfTargetMonth.year,
-      firstOfTargetMonth.month,
-      day,
-      start.hour,
-      start.minute,
-      start.second,
-      start.millisecond,
-      start.microsecond,
-    );
-  }
-
-  Future<void> _commitUserAndGroups({
-    required DocumentReference<Map<String, dynamic>> userRef,
-    required List<DocumentReference<Map<String, dynamic>>> groupRefs,
-    required String productId,
-    required Map<String, dynamic> planFields,
-    required DateTime expiredAt,
-    required DateTime willDeleteAt,
-  }) async {
-    for (var start = 0; start < groupRefs.length || start == 0; start += 450) {
-      final end = (start + 450 < groupRefs.length)
-          ? start + 450
-          : groupRefs.length;
-      final batch = _firestore.batch();
-
-      batch.set(userRef, {
-        ...planFields,
-        'expiredAt': Timestamp.fromDate(expiredAt),
-        'status': '1',
-        'subscriptionProductId': productId,
-        'subscriptionUpdatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      for (final ref in groupRefs.sublist(start, end)) {
-        batch.set(ref, {
-          'willDeleteAt': Timestamp.fromDate(willDeleteAt),
-        }, SetOptions(merge: true));
-      }
-
-      await batch.commit();
-      final doc2 = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .get();
-
-      if (!doc2.exists) {
-        return;
-      }
-      final data2 = doc2.data();
-      planId = data2!['id'];
-      if (end == groupRefs.length) break;
+    // تحديث حالة الواجهة من استجابة الخادم الموثوقة
+    final data = Map<String, dynamic>.from(result.data as Map);
+    if (data['planId'] != null) {
+      planId = data['planId'].toString();
     }
+    debugPrint(
+      'Subscription verified: plan=${data['planId']} '
+      'expiry=${data['expiredAt']}',
+    );
   }
 
   @override

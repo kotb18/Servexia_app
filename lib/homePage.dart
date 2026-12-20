@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:awesome_dialog/awesome_dialog.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,6 +13,8 @@ import 'package:maintenance/Subscruption/plan_selection_page.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
+import 'package:maintenance/l10n/language_selector.dart';
 import 'package:maintenance/services/billing_service.dart';
 import 'package:in_app_review/in_app_review.dart';
 
@@ -31,18 +35,18 @@ Future<void> showRateDialog(BuildContext context) async {
     barrierDismissible: false,
     builder: (context) {
       return AlertDialog(
-        title: const Text('رأيك يهمنا ❤️'),
-        content: const Text('هل التطبيق مفيد ليك؟'),
+        title:  Text(tr('رأيك يهمنا ❤️')),
+        content:  Text(tr('هل التطبيق مفيد ليك؟')),
         actions: [
           TextButton(
-            child: const Text('لا'),
+            child:  Text(tr('لا')),
             onPressed: () async {
               await prefs.setBool('rate_dialog_shown', true);
               Navigator.pop(context);
             },
           ),
           ElevatedButton(
-            child: const Text('نعم ⭐'),
+            child:  Text(tr('نعم ⭐')),
             onPressed: () async {
               await prefs.setBool('rate_dialog_shown', true);
               Navigator.pop(context);
@@ -60,6 +64,10 @@ Future<void> showRateDialog(BuildContext context) async {
 
 String uid = FirebaseAuth.instance.currentUser!.uid;
 
+// UID الأدمن الرئيسي (من Firebase Console ← Authentication ← Users).
+// لازم يكون نفس القيمة الموجودة في ADMIN_UIDS داخل index.js.
+const String mainAdminUid = 'x1iDYFcfV5RCt2yOZkZBZIUoR0z1';
+
 String? planIdForGroups;
 int? maxGroup;
 int? maxMembers;
@@ -72,7 +80,7 @@ class AppColors {
   static const Color primary = Color(0xFF2563EB);
   static const Color backgroundStart = Color(0xFF0F172A);
   static const Color backgroundEnd = Color(0xFF1E293B);
-  static const Color cardColor = Color(0xFF1E293B);
+  static const Color cardColor = Color.fromARGB(255, 49, 62, 85);
   static const Color accentColor = Color(0xFF10B981);
   static const Color glassWhite = Color(0x1FFFFFFF);
 }
@@ -89,6 +97,7 @@ class Homepage extends StatefulWidget {
 class _HomepageState extends State<Homepage>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  Timer? _androidPromoTimer;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
   String? creatorId;
@@ -140,10 +149,7 @@ class _HomepageState extends State<Homepage>
     billingService.init();
     groups.clear();
     getVariables();
-    if (FirebaseAuth.instance.currentUser!.email ==
-        'aahmedkotb2498@gmail.com') {
-      isMainAdmin = true;
-    }
+    isMainAdmin = uid == mainAdminUid;
 
     getToken();
 
@@ -159,6 +165,67 @@ class _HomepageState extends State<Homepage>
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
 
     _controller.forward();
+    _scheduleAndroidAppDialog();
+  }
+
+  void _scheduleAndroidAppDialog() {
+    // يظهر فقط لمستخدم الويب على جهاز/متصفح Android.
+    if (!kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+
+    _androidPromoTimer = Timer(const Duration(seconds: 5), () async {
+      if (!mounted) return;
+
+      final prefs = await SharedPreferences.getInstance();
+      const promoKey = 'android_app_promo_dialog_shown';
+      if (!mounted || (prefs.getBool(promoKey) ?? false)) return;
+
+      // حفظ الحالة قبل العرض لتجنب تكرار الحوار عند إعادة بناء الصفحة.
+      await prefs.setBool(promoKey, true);
+      if (!mounted) return;
+
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) => Directionality(
+          textDirection: LocaleController.instance.direction,
+          child: AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            icon: const Icon(
+              Icons.android_rounded,
+              color: Color(0xFF3DDC84),
+              size: 42,
+            ),
+            title:  Text(tr('تجربة أفضل على تطبيق Servexia')),
+            content:  Text(
+              tr('استخدم التطبيق على أندرويد للوصول إلى تجربة أسهل وأسرع.'),
+              textAlign: TextAlign.center,
+            ),
+            actionsAlignment: MainAxisAlignment.spaceBetween,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child:  Text(tr('ليس الآن')),
+              ),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.download_rounded),
+                label:  Text(tr('تحميل التطبيق')),
+                onPressed: () async {
+                  final uri = Uri.parse(
+                    'https://play.google.com/store/apps/details?id=com.masry.maintenance',
+                  );
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   Future<void> getToken() async {
@@ -168,13 +235,26 @@ class _HomepageState extends State<Homepage>
   // static String _localKey(String uid) => 'face_data_$uid';
   @override
   void dispose() {
+    _androidPromoTimer?.cancel();
     _controller.dispose();
     billingService.dispose();
     super.dispose();
   }
 
-  void createGroup() => context.push('/create-group');
-  void joinGroup() => context.push('/join-group');
+  void createGroup() async {
+    await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+      'createGroup0': FieldValue.increment(1),
+    }, SetOptions(merge: true));
+    await context.push('/create-group');
+  }
+
+  void joinGroup() async {
+    await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+      'joinGroup1': FieldValue.increment(1),
+    }, SetOptions(merge: true));
+    await context.push('/join-group');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -209,7 +289,7 @@ class _HomepageState extends State<Homepage>
                             const SizedBox(height: 30),
                             _buildQuickActions(),
                             const SizedBox(height: 30),
-                            _buildSectionTitle("مجموعاتك النشطة"),
+                            _buildSectionTitle(tr('مجموعاتك النشطة')),
                           ],
                         ),
                       ),
@@ -273,7 +353,7 @@ class _HomepageState extends State<Homepage>
         children: [
           Expanded(
             child: _buildActionButton(
-              title: "إنشاء مجموعة",
+              title: tr('إنشاء مجموعة/فرع'),
               icon: Icons.add_business_rounded,
               color: AppColors.primary,
               onTap: () async {
@@ -290,10 +370,9 @@ class _HomepageState extends State<Homepage>
                     context: context,
                     dialogType: DialogType.warning,
                     animType: AnimType.bottomSlide,
-                    title: 'لقد وصلت إلى الحد الأقصى للمجموعات',
-                    desc:
-                        'لا يمكنك إنشاء مجموعات جديدة. يرجى الترقية للاستمتاع بخدمات إضافية.',
-                    btnOkText: 'الترقية الآن',
+                    title: tr('لقد وصلت إلى الحد الأقصى للمجموعات'),
+                    desc: tr('لا يمكنك إنشاء مجموعات جديدة. يرجى الترقية للاستمتاع بخدمات إضافية.'),
+                    btnOkText: tr('الترقية الآن'),
                     btnOkOnPress: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -316,7 +395,7 @@ class _HomepageState extends State<Homepage>
           const SizedBox(width: 15),
           Expanded(
             child: _buildActionButton(
-              title: "إنضمام لمجموعة",
+              title: tr('إنضمام لمجموعة/فرع'),
               icon: Icons.group_add_rounded,
               color: AppColors.accentColor,
               onTap: () {
@@ -353,7 +432,7 @@ class _HomepageState extends State<Homepage>
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
-                fontSize: 14,
+                fontSize: 12,
               ),
             ),
           ],
@@ -417,14 +496,14 @@ class _HomepageState extends State<Homepage>
               child: Column(
                 children: [
                   Text(
-                    "لا توجد مجموعات حالياً",
+                    tr('لا توجد مجموعات حالياً'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.4),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'إنشيء مجموعة الاّن وابدأ التجربة.',
+                    tr('إنشيء مجموعة/فرع الاّن وابدأ التجربة.'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.65),
                     ),
@@ -468,12 +547,12 @@ class _HomepageState extends State<Homepage>
                   : null,
               child: user?.photoURL == null ? const Icon(Icons.person) : null,
             ),
-            accountName: Text(user?.displayName ?? 'مستخدم Servexia'),
+            accountName: Text(user?.displayName ?? tr('مستخدم Servexia')),
             accountEmail: Text(user?.email ?? ''),
           ),
           _buildDrawerItem(
             Icons.workspace_premium_outlined,
-            'الاشتراكات والباقات',
+            tr('الاشتراكات والباقات'),
             () {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -482,12 +561,12 @@ class _HomepageState extends State<Homepage>
               );
             },
           ),
-          _buildDrawerItem(Icons.feedback_outlined, 'الاقتراحات والشكاوى', () {
+          _buildDrawerItem(Icons.feedback_outlined, tr('الاقتراحات والشكاوى'), () {
             _showFeedbackDialog(context);
           }),
           _buildDrawerItem(
             kIsWeb ? Icons.download : Icons.ios_share,
-            kIsWeb ? 'تحميل التطبيق للأندرويد' : 'مشاركة التطبيق',
+            kIsWeb ? tr('تحميل التطبيق للأندرويد') : tr('مشاركة التطبيق'),
             () async {
               const appUrl =
                   'https://play.google.com/store/apps/details?id=com.masry.maintenance';
@@ -510,7 +589,7 @@ class _HomepageState extends State<Homepage>
           ),
           _buildDrawerItem(
             kIsWeb ? Icons.ios_share : Icons.language,
-            kIsWeb ? 'مشاركة الموقع' : 'فتح الموقع',
+            kIsWeb ? tr('مشاركة الموقع') : tr('فتح الموقع'),
             () async {
               final url = websiteUrl ?? 'https://servexia-2498k.web.app/';
 
@@ -530,7 +609,7 @@ class _HomepageState extends State<Homepage>
               }
             },
           ),
-          _buildDrawerItem(Icons.chat_outlined, 'تواصل واتـــــس اب', () async {
+          _buildDrawerItem(Icons.chat_outlined, tr('تواصل واتـــــس اب'), () async {
             final Uri url = Uri.parse(
               'https://wa.me/$whatsNumber?text=${Uri.encodeComponent('')}',
             );
@@ -540,31 +619,39 @@ class _HomepageState extends State<Homepage>
               throw 'تعذر فتح واتساب';
             }
           }),
-          _buildDrawerItem(Icons.help_outline, 'شرح طريقة عمل التطبيق', () {
+          _buildDrawerItem(Icons.help_outline, tr('شرح طريقة عمل التطبيق'), () {
             launchUrl(Uri.parse(youTubeUrl ?? 'https://youtu.be/F-NiFb6uWQ0'));
           }),
-          _buildDrawerItem(Icons.privacy_tip_outlined, "سياسة الخصوصية", () {
+          _buildDrawerItem(Icons.privacy_tip_outlined, tr("سياسة الخصوصية"), () {
             launchUrl(
               Uri.parse('https://sites.google.com/view/servexia-policy'),
             );
           }),
-          _buildDrawerItem(Icons.info_outline, 'عن التطبيق', () {
+          _buildDrawerItem(Icons.info_outline, tr('عن التطبيق'), () {
             _showAboutDialog(context);
           }),
+          // اختيار لغة التطبيق (عربي / English / Français)
+          _buildDrawerItem(
+            Icons.language_rounded,
+            tr('اللغة / Language'),
+            () {
+              showLanguageSelector(context);
+            },
+          ),
           Spacer(),
-          _buildDrawerItem(Icons.logout_rounded, "تسجيل الخروج", () async {
+          _buildDrawerItem(Icons.logout_rounded, tr("تسجيل الخروج"), () async {
             showDialog(
               context: context,
               builder: (context) {
                 return AlertDialog(
-                  title: const Text('تأكيد تسجيل الخروج'),
-                  content: const Text('هل أنت متأكد أنك تريد تسجيل الخروج؟'),
+                  title: Text(tr('تأكيد تسجيل الخروج')),
+                  content: Text(tr('هل أنت متأكد أنك تريد تسجيل الخروج؟')),
                   actions: [
                     TextButton(
                       onPressed: () async {
                         Navigator.pop(context);
                       },
-                      child: const Text('إلغاء'),
+                      child: Text(tr('إلغاء')),
                     ),
                     TextButton(
                       onPressed: () async {
@@ -578,8 +665,8 @@ class _HomepageState extends State<Homepage>
                           context.go('/signIn');
                         }
                       },
-                      child: const Text(
-                        'تسجيل الخروج',
+                      child: Text(
+                        tr('تسجيل الخروج'),
                         style: TextStyle(color: Colors.red),
                       ),
                     ),
@@ -604,13 +691,13 @@ class _HomepageState extends State<Homepage>
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          title: const Text('الاقتراحات والشكاوى', textAlign: TextAlign.right),
+          title:  Text(tr('الاقتراحات والشكاوى'), textAlign: TextAlign.right),
           content: TextField(
             controller: feedbackController,
             maxLines: 5,
-            textDirection: TextDirection.rtl,
+            textDirection: LocaleController.instance.direction,
             decoration: InputDecoration(
-              hintText: 'اكتب اقتراحك أو شكواك هنا...',
+              hintText: tr('اكتب اقتراحك أو شكواك هنا...'),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -619,7 +706,7 @@ class _HomepageState extends State<Homepage>
           actionsAlignment: MainAxisAlignment.spaceBetween,
           actions: [
             TextButton(
-              child: const Text('إلغاء'),
+              child:  Text(tr('إلغاء')),
               onPressed: () => Navigator.pop(context),
             ),
             ElevatedButton(
@@ -629,7 +716,7 @@ class _HomepageState extends State<Homepage>
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text('إرسال', style: TextStyle(color: Colors.white)),
+              child:  Text(tr('إرسال'), style: TextStyle(color: Colors.white)),
               onPressed: () async {
                 if (feedbackController.text.trim().isEmpty) return;
 
@@ -643,7 +730,7 @@ class _HomepageState extends State<Homepage>
                 Navigator.pop(context);
 
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم إرسال رسالتك بنجاح 🙏')),
+                   SnackBar(content: Text(tr('تم إرسال رسالتك بنجاح 🙏'))),
                 );
               },
             ),
@@ -719,7 +806,7 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
               ),
             ),
             title: Text(
-              group['name'] ?? 'مجموعة',
+              group['name'] ?? tr('مجموعة'),
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -749,8 +836,8 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
                 Divider(color: Colors.white.withValues(alpha: 0.4)),
                 Text(
                   isGroupAdmin
-                      ? 'لمسح المجموعة اضغط مطولاً'
-                      : 'لمغادرة المجموعة اضغط مطولاً',
+                      ? tr('لمسح المجموعة اضغط مطولاً')
+                      : tr('لمغادرة المجموعة اضغط مطولاً'),
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.4),
                     fontSize: 10,
@@ -781,23 +868,23 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(
-          isGroupAdmin ? 'تأكيد الحذف' : 'تأكيد المغادرة',
+          isGroupAdmin ? tr('تأكيد الحذف') : tr('تأكيد المغادرة'),
           style: const TextStyle(color: Colors.red),
         ),
         content: Text(
           isGroupAdmin
-              ? 'هل أنت متأكد من رغبتك في حذف المجموعة؟ سيؤدي ذلك الى مسح جميع البيانات داخل هذه المجموعة.'
-              : 'هل أنت متأكد من رغبتك في مغادرة المجموعة؟',
+              ? tr('هل أنت متأكد من رغبتك في حذف المجموعة؟ سيؤدي ذلك الى مسح جميع البيانات داخل هذه المجموعة.')
+              : tr('هل أنت متأكد من رغبتك في مغادرة المجموعة؟'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(
-              isGroupAdmin ? 'حذف' : 'مغادرة',
+              isGroupAdmin ? tr('حذف') : tr('مغادرة'),
               style: const TextStyle(color: Colors.red),
             ),
           ),
@@ -826,7 +913,7 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('حدث خطأ، حاول مرة أخرى')));
+        ).showSnackBar( SnackBar(content: Text(tr('حدث خطأ، حاول مرة أخرى'))));
       }
     } finally {
       widget.onLoadingChanged(false);
@@ -845,6 +932,9 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
     BuildContext context,
     Map<String, dynamic> group,
   ) async {
+    await FirebaseFirestore.instance.collection('actions').doc(uid).set({
+      'openGroup': FieldValue.increment(1),
+    }, SetOptions(merge: true));
     widget.onLoadingChanged(true);
 
     try {
@@ -862,12 +952,12 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
         await AwesomeDialog(
           context: context,
           dialogType: DialogType.warning,
-          title: isAdmin ? 'انتهت صلاحية اشتراكك' : 'تم تعليق المجموعة',
+          title: isAdmin ? tr('انتهت صلاحية اشتراكك') : tr('تم تعليق المجموعة'),
           desc: isAdmin
-              ? 'يرجى التجديد للاستمرار'
-              : 'تواصل مع المشرف لتجديد الاشتراك',
-          btnCancelText: isAdmin ? 'إلغاء' : null,
-          btnOkText: isAdmin ? 'تجديد الاشتراك' : 'حسنا',
+              ? tr('يرجى التجديد للاستمرار')
+              : tr('تواصل مع المشرف لتجديد الاشتراك'),
+          btnCancelText: isAdmin ? tr('إلغاء') : null,
+          btnOkText: isAdmin ? tr('تجديد الاشتراك') : tr('حسنا'),
           btnOkOnPress: isAdmin
               ? () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -891,7 +981,7 @@ class _ModernGroupTileState extends State<_ModernGroupTile> {
       debugPrint('Error opening workspace: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('حدث خطأ أثناء فتح المجموعة')),
+           SnackBar(content: Text(tr('حدث خطأ أثناء فتح المجموعة'))),
         );
       }
     } finally {
@@ -1132,8 +1222,8 @@ void _showAboutDialog(BuildContext context) {
       return Scaffold(
         backgroundColor: Colors.white,
         appBar: AppBar(
-          title: const Text(
-            'عن التطبيق',
+          title:  Text(
+            tr('عن التطبيق'),
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
           elevation: 0,
@@ -1168,8 +1258,8 @@ void _showAboutDialog(BuildContext context) {
                   ),
                 ),
                 const SizedBox(height: 28),
-                const Text(
-                  'تطبيق إدارة الصيانة',
+                 Text(
+                  tr('تطبيق إدارة الصيانة'),
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -1177,8 +1267,8 @@ void _showAboutDialog(BuildContext context) {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'هذا التطبيق مخصص لإدارة فرق الصيانة بكفاءة عالية، متابعة الأصول والمعدات، تسجيل المهام والأنشطة، تتبع الحضور والانصراف، وتوثيق أعمال الصيانة والتكاليف بطريقة منظمة وسهلة الاستخدام.',
+                 Text(
+                  tr('هذا التطبيق مخصص لإدارة فرق الصيانة بكفاءة عالية، متابعة الأصول والمعدات، تسجيل المهام والأنشطة، تتبع الحضور والانصراف، وتوثيق أعمال الصيانة والتكاليف بطريقة منظمة وسهلة الاستخدام.'),
                   style: TextStyle(
                     fontSize: 16,
                     height: 1.6,
@@ -1188,8 +1278,8 @@ void _showAboutDialog(BuildContext context) {
                 const SizedBox(height: 32),
                 Divider(color: Colors.grey.shade300, thickness: 1),
                 const SizedBox(height: 24),
-                const Text(
-                  'تم التطوير بواسطة',
+                 Text(
+                  tr('تم التطوير بواسطة'),
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -1249,8 +1339,8 @@ void _showAboutDialog(BuildContext context) {
                       ),
                       elevation: 2,
                     ),
-                    child: const Text(
-                      'إغلاق',
+                    child:  Text(
+                      tr('إغلاق'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,

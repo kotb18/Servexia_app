@@ -78,7 +78,17 @@ class _LoginState extends State<Login> {
         );
         return;
       }
-
+      /*  await FirebaseFirestore.instance
+          .collection('actions')
+          .doc(user!.uid)
+          .set({
+            'createGroup0': 0,
+            'preview': 0,
+            'freeCreateGroup1': 0,
+            'joinGroup1': 0,
+            'cancelGroup1': 0,
+            'lastLogin': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true)); */
       await subscribeToNotifications();
 
       if (!mounted) return;

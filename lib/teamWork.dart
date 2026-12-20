@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maintenance/Subscruption/plan_selection_page.dart';
+import 'package:maintenance/branchCopy/copy_to_branch_sheet.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/employeeDetailsPage.dart';
 import 'package:maintenance/workSpace.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -103,8 +106,21 @@ class _TeamScreenState extends State<TeamScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            const Text('فريق العمل'),
+             Text(tr('فريق العمل')),
             const Spacer(),
+            // زر نسخ كل الأعضاء إلى فرع آخر (للمالك فقط)
+            if (widget.isAdmin || widget.isXadmin)
+              IconButton(
+                icon: const Icon(Icons.copy_all_rounded),
+                color: const Color(0xFF0D47A1),
+                tooltip: tr('نسخ الأعضاء إلى فرع آخر'),
+                onPressed: () => CopyToBranchFlow.start(
+                  context: context,
+                  sourceGroupId: widget.groupId,
+                  type: BranchCopyType.members,
+                  itemLabel: tr('كل الأعضاء المعتمدين'),
+                ),
+              ),
             IconButton(
               icon: const Icon(Icons.person_add),
               color: const Color.fromARGB(255, 5, 106, 9),
@@ -117,11 +133,11 @@ class _TeamScreenState extends State<TeamScreen> {
                   showDialog(
                     context: context,
                     builder: (_) => AlertDialog(
-                      title: const Text('حد الأعضاء'),
+                      title:  Text(tr('حد الأعضاء')),
                       content: Text(
                         uid == creatorId
-                            ? 'لقد وصلت إلى الحد الأقصى لعدد الأعضاء في الفريق. يرجى ترقية حسابك لزيادة الحد.'
-                            : 'لقد وصلت إلى الحد الأقصى لعدد الأعضاء في الفريق.',
+                            ? tr('لقد وصلت إلى الحد الأقصى لعدد الأعضاء في الفريق. يرجى ترقية حسابك لزيادة الحد.')
+                            : tr('لقد وصلت إلى الحد الأقصى لعدد الأعضاء في الفريق.'),
                       ),
                       actions: [
                         TextButton(
@@ -138,7 +154,7 @@ class _TeamScreenState extends State<TeamScreen> {
                               : () {
                                   Navigator.pop(context);
                                 },
-                          child: const Text('حسنًا'),
+                          child:  Text(tr('حسنًا')),
                         ),
                       ],
                     ),
@@ -157,8 +173,8 @@ class _TeamScreenState extends State<TeamScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              const Text(
-                'الأعضاء',
+               Text(
+                tr('الأعضاء'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               widget.isAdmin
@@ -167,7 +183,7 @@ class _TeamScreenState extends State<TeamScreen> {
                         await generateTeamMembersPdf(membersList);
                       },
                       icon: Icon(Icons.picture_as_pdf),
-                      label: const Text('تقرير PDF'),
+                      label:  Text(tr('تقرير PDF')),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.green.withValues(alpha: 0.1),
                         foregroundColor: Colors.green,
@@ -342,7 +358,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    member['job']?.toString() ?? 'عضو',
+                                    member['job']?.toString() ?? tr('عضو'),
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: Colors.grey.shade600,
@@ -394,7 +410,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                   Icons.call_rounded,
                                   color: Colors.blue,
                                 ),
-                                tooltip: 'اتصال',
+                                tooltip: tr('اتصال'),
                                 backgroundColor: Colors.blue.withValues(
                                   alpha: 0.10,
                                 ),
@@ -418,7 +434,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                   width: 21,
                                   height: 21,
                                 ),
-                                tooltip: 'واتساب',
+                                tooltip: tr('واتساب'),
                                 backgroundColor: Colors.green.withValues(
                                   alpha: 0.10,
                                 ),
@@ -448,13 +464,35 @@ class _TeamScreenState extends State<TeamScreen> {
                                   await openGmailComposer(email);
                                 },
                               ),
+                              // زر نسخ العضو إلى فرع آخر (للمالك فقط)
+                              if (widget.isAdmin || widget.isXadmin)
+                                _actionButton(
+                                  icon: const Icon(
+                                    Icons.group_add_rounded,
+                                    color: Color(0xFF00897B),
+                                  ),
+                                  tooltip: tr('نسخ إلى فرع آخر'),
+                                  backgroundColor: Colors.teal.withValues(
+                                    alpha: 0.10,
+                                  ),
+                                  onPressed: () => CopyToBranchFlow.start(
+                                    context: context,
+                                    sourceGroupId: widget.groupId,
+                                    type: BranchCopyType.members,
+                                    ids: [member['id'].toString()],
+                                    itemLabel: trParams(
+                                      'العضو "{label}"',
+                                      {'label': member['name'] ?? ''},
+                                    ),
+                                  ),
+                                ),
                               if (canDelete)
                                 _actionButton(
                                   icon: const Icon(
                                     Icons.person_remove_alt_1_rounded,
                                     color: Colors.red,
                                   ),
-                                  tooltip: 'حذف',
+                                  tooltip: tr('حذف'),
                                   backgroundColor: Colors.red.withValues(
                                     alpha: 0.10,
                                   ),
@@ -508,7 +546,7 @@ class _TeamScreenState extends State<TeamScreen> {
         children: [
           ListTile(
             leading: const Icon(Icons.qr_code),
-            title: const Text('إنشاء QR Code'),
+            title:  Text(tr('إنشاء QR Code')),
             onTap: _generateQRCode,
           ),
           const SizedBox(height: 50),
@@ -517,28 +555,44 @@ class _TeamScreenState extends State<TeamScreen> {
     );
   }
 
-  void _generateQRCode() {
+  Future<void> _generateQRCode() async {
     Navigator.pop(context);
 
-    /// ⏳ صلاحية الـ QR (مثلاً 15 دقيقة)
+    // كود مؤقت من 6 أرقام، صالح لمدة 15 دقيقة.
+    final random = Random.secure();
+    final inviteCode = (100000 + random.nextInt(900000)).toString();
     final expiresAt = DateTime.now()
         .add(const Duration(minutes: 15))
         .millisecondsSinceEpoch;
 
-    final qrData = {
-      "type": "group_invite",
-      "groupId": widget.groupId,
-      "expiresAt": expiresAt,
+    final inviteData = {
+      'type': 'group_invite',
+      'groupId': widget.groupId,
       'adminId': widget.adminId,
+      'code': inviteCode,
+      'expiresAt': expiresAt,
+      'createdAt': FieldValue.serverTimestamp(),
     };
 
-    final qrString = jsonEncode(qrData);
+    await FirebaseFirestore.instance
+        .collection('webInvites')
+        .doc(inviteCode)
+        .set(inviteData);
 
+    final qrString = jsonEncode({
+      'type': 'group_invite',
+      'groupId': widget.groupId,
+      'adminId': widget.adminId,
+      'code': inviteCode,
+      'expiresAt': expiresAt,
+    });
+
+    if (!mounted) return;
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('QR Code الدعوة'),
+          title:  Text(tr('دعوة انضمام للمجموعة')),
           content: SizedBox(
             width: 250,
             child: Column(
@@ -549,9 +603,20 @@ class _TeamScreenState extends State<TeamScreen> {
                   version: QrVersions.auto,
                   size: 200,
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'امسح هذا الرمز خلال 15 دقيقة للانضمام',
+                const SizedBox(height: 12),
+                 Text(tr('الرقم السري المؤقت')),
+                const SizedBox(height: 4),
+                SelectableText(
+                  inviteCode,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                 Text(
+                  tr('أرسِل الرقم للمستخدم الذي سينضم من الويب.\nالصلاحية 15 دقيقة.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12),
                 ),
@@ -561,7 +626,7 @@ class _TeamScreenState extends State<TeamScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
+              child:  Text(tr('إغلاق')),
             ),
           ],
         );
@@ -585,8 +650,9 @@ class _TeamScreenState extends State<TeamScreen> {
     if (joinedAt is Timestamp) {
       joinedDate = DateFormat('dd/MM/yyyy').format(joinedAt.toDate());
     } else if (joinedAt is int) {
-      joinedDate = DateFormat('dd/MM/yyyy')
-          .format(DateTime.fromMillisecondsSinceEpoch(joinedAt));
+      joinedDate = DateFormat(
+        'dd/MM/yyyy',
+      ).format(DateTime.fromMillisecondsSinceEpoch(joinedAt));
     }
 
     // بيانات الـ QR الخاصة بالعضو
@@ -644,8 +710,8 @@ class _TeamScreenState extends State<TeamScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const Text(
-                              'بطاقة عضوية',
+                             Text(
+                              tr('بطاقة عضوية'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 16,
@@ -723,7 +789,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    member['name']?.toString() ?? 'بدون اسم',
+                                    member['name']?.toString() ?? tr('بدون اسم'),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -739,12 +805,13 @@ class _TeamScreenState extends State<TeamScreen> {
                                       vertical: 4,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF31219E)
-                                          .withValues(alpha: 0.1),
+                                      color: const Color(
+                                        0xFF31219E,
+                                      ).withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                     child: Text(
-                                      member['job']?.toString() ?? 'عضو',
+                                      member['job']?.toString() ?? tr('عضو'),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -766,21 +833,21 @@ class _TeamScreenState extends State<TeamScreen> {
                         _idCardInfoRow(
                           Icons.phone_rounded,
                           Colors.green,
-                          'رقم الهاتف',
+                          tr('رقم الهاتف'),
                           member['phone']?.toString() ?? '---',
                         ),
                         const SizedBox(height: 10),
                         _idCardInfoRow(
                           Icons.email_rounded,
                           Colors.orange,
-                          'البريد الإلكتروني',
+                          tr('البريد الإلكتروني'),
                           member['userGmail']?.toString() ?? '---',
                         ),
                         const SizedBox(height: 10),
                         _idCardInfoRow(
                           Icons.calendar_month_rounded,
                           Colors.blue,
-                          'تاريخ الانضمام',
+                          tr('تاريخ الانضمام'),
                           joinedDate,
                         ),
 
@@ -817,7 +884,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'رقم العضو',
+                                      tr('رقم العضو'),
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: Colors.grey.shade600,
@@ -837,7 +904,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      'امسح الرمز للتحقق من العضوية',
+                                      tr('امسح الرمز للتحقق من العضوية'),
                                       style: TextStyle(
                                         fontSize: 10,
                                         color: Colors.grey.shade500,
@@ -869,7 +936,7 @@ class _TeamScreenState extends State<TeamScreen> {
                               );
                             },
                             icon: const Icon(Icons.print_rounded, size: 18),
-                            label: const Text('طباعة PDF'),
+                            label:  Text(tr('طباعة PDF')),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.amber,
                               foregroundColor: const Color(0xFF1E1E64),
@@ -893,7 +960,7 @@ class _TeamScreenState extends State<TeamScreen> {
                                 borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            child: const Text('إغلاق'),
+                            child:  Text(tr('إغلاق')),
                           ),
                         ),
                       ],
@@ -1012,7 +1079,7 @@ class _TeamScreenState extends State<TeamScreen> {
                       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                       children: [
                         pw.Text(
-                          'بطاقة عضوية',
+                          tr('بطاقة عضوية'),
                           style: pw.TextStyle(
                             fontSize: 18,
                             fontWeight: pw.FontWeight.bold,
@@ -1020,7 +1087,7 @@ class _TeamScreenState extends State<TeamScreen> {
                           ),
                         ),
                         pw.Text(
-                          'فريق العمل',
+                          tr('فريق العمل'),
                           style: const pw.TextStyle(
                             fontSize: 11,
                             color: PdfColors.white,
@@ -1060,7 +1127,7 @@ class _TeamScreenState extends State<TeamScreen> {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text(
-                              member['name']?.toString() ?? 'بدون اسم',
+                              member['name']?.toString() ?? tr('بدون اسم'),
                               style: pw.TextStyle(
                                 fontSize: 15,
                                 fontWeight: pw.FontWeight.bold,
@@ -1069,7 +1136,7 @@ class _TeamScreenState extends State<TeamScreen> {
                             ),
                             pw.SizedBox(height: 4),
                             pw.Text(
-                              member['job']?.toString() ?? 'عضو',
+                              member['job']?.toString() ?? tr('عضو'),
                               style: pw.TextStyle(
                                 fontSize: 11,
                                 color: PdfColor.fromHex('#31219E'),
@@ -1087,15 +1154,15 @@ class _TeamScreenState extends State<TeamScreen> {
 
                   // البيانات
                   _pdfInfoRow(
-                    'رقم الهاتف',
+                    tr('رقم الهاتف'),
                     member['phone']?.toString() ?? '---',
                   ),
                   _pdfInfoRow(
-                    'البريد الإلكتروني',
+                    tr('البريد الإلكتروني'),
                     member['userGmail']?.toString() ?? '---',
                   ),
-                  _pdfInfoRow('تاريخ الانضمام', joinedDate),
-                  _pdfInfoRow('رقم العضو', '${member['id']}'),
+                  _pdfInfoRow(tr('تاريخ الانضمام'), joinedDate),
+                  _pdfInfoRow(tr('رقم العضو'), '${member['id']}'),
 
                   pw.SizedBox(height: 12),
 
@@ -1112,7 +1179,7 @@ class _TeamScreenState extends State<TeamScreen> {
                   pw.SizedBox(height: 12),
 
                   pw.Text(
-                    'تاريخ الإصدار: ${DateFormat('dd/MM/yyyy').format(DateTime.now())}',
+                    '${tr('تاريخ الإصدار:')} ${DateFormat('dd/MM/yyyy').format(DateTime.now())}',
                     style: const pw.TextStyle(
                       fontSize: 9,
                       color: PdfColors.grey600,
@@ -1232,7 +1299,7 @@ Future<void> generateTeamMembersPdf(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          "تقرير أعضاء الفريق",
+                          tr('تقرير أعضاء الفريق'),
                           style: pw.TextStyle(
                             fontSize: 24,
                             fontWeight: pw.FontWeight.bold,
@@ -1241,7 +1308,7 @@ Future<void> generateTeamMembersPdf(
                         ),
                         pw.SizedBox(height: 5),
                         pw.Text(
-                          "تاريخ التقرير: $todayDate",
+                          trParams('تاريخ التقرير: {p1}', {'p1': todayDate}),
                           style: pw.TextStyle(
                             fontSize: 14,
                             color: PdfColors.grey700,
@@ -1250,7 +1317,7 @@ Future<void> generateTeamMembersPdf(
                       ],
                     ),
                     pw.Text(
-                      "إجمالي الأعضاء: ${membersList.length}",
+                      trParams('إجمالي الأعضاء: {p1}', {'p1': membersList.length}),
                       style: const pw.TextStyle(fontSize: 12),
                     ),
                   ],
@@ -1272,9 +1339,9 @@ Future<void> generateTeamMembersPdf(
                         color: PdfColors.blueGrey100,
                       ),
                       children: [
-                        _buildCell("رقم الهاتف", isHeader: true),
-                        _buildCell("الوظيفة", isHeader: true),
-                        _buildCell("الاسم", isHeader: true),
+                        _buildCell(tr('رقم الهاتف'), isHeader: true),
+                        _buildCell(tr('الوظيفة'), isHeader: true),
+                        _buildCell(tr('الاسم'), isHeader: true),
                       ],
                     ),
                     ...membersList.map((member) {
@@ -1299,7 +1366,7 @@ Future<void> generateTeamMembersPdf(
           alignment: pw.Alignment.center,
           margin: const pw.EdgeInsets.only(top: 20),
           child: pw.Text(
-            "صفحة ${context.pageNumber} من ${context.pagesCount}",
+            trParams('صفحة {p1} من {p2}', {'p1': context.pageNumber, 'p2': context.pagesCount}),
             style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
           ),
         ),

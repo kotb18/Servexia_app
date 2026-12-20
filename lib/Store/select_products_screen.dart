@@ -1,7 +1,8 @@
 import 'dart:typed_data';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -13,6 +14,7 @@ import 'package:maintenance/Subscruption/plan_selection_page.dart';
 import 'package:maintenance/homePage.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
 import 'package:maintenance/workSpace.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 // ============================================================================
 // 📦 بيانات الألوان والمقاسات المتاحة
@@ -120,6 +122,9 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isLoading = false;
+  final Set<String> _uploadingImageSkus = {};
+  // صور رُفعت إلى Storage ولم تُحفظ بعد في سجل المنتج.
+  final Set<String> _pendingUploadedImageUrls = {};
   bool _shownInStoreHeader = false;
   bool _shownStockHeader = false;
   int? _maxProductsInStore = 12; // الحد الأقصى لعدد المنتجات في المتجر
@@ -137,9 +142,23 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
     for (var c in _descControllers.values) {
       c.dispose();
     }
+    // أي صور جديدة لم تُحفظ تُحذف عند مغادرة الصفحة لمنع الملفات اليتيمة.
+    _cleanupPendingUploads();
     _searchController.dispose();
     _changesCountNotifier.dispose();
     super.dispose();
+  }
+
+  Future<void> _cleanupPendingUploads() async {
+    final urls = List<String>.from(_pendingUploadedImageUrls);
+    _pendingUploadedImageUrls.clear();
+    for (final url in urls) {
+      try {
+        await _storage.refFromURL(url).delete();
+      } catch (e) {
+        debugPrint('Could not clean up temporary product image: $e');
+      }
+    }
   }
 
   void _updateChangesCount() {
@@ -184,6 +203,152 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
     _updateChangesCount();
   }
 
+  Future<void> _showAiPromptDialog(
+    InventoryItemModel item,
+    List<String> images,
+  ) async {
+    const platforms = ['ChatGPT', 'Kimi', 'Gemini', 'Manus', 'نسخ حر'];
+    String selected = platforms.first;
+    final platformUrls = <String, String>{
+      'ChatGPT': 'https://chatgpt.com/',
+      'Kimi': 'https://www.kimi.com/',
+      'Gemini': 'https://gemini.google.com/app',
+      'Manus': 'https://manus.im/',
+      'نسخ حر': '',
+    };
+    final description = _descControllers[item.sku]?.text.trim() ?? '';
+    final imageList = images.isEmpty
+        ? tr('لا توجد صور مرفوعة')
+        : images.map((url) => '- $url').join('\n');
+    final prompt =
+        '''أنت خبير تصوير منتجات وتسويق إلكتروني. أريد تجهيز محتوى احترافي للمنتج التالي.
+
+اسم المنتج: ${item.name}
+الوصف الحالي: ${description.isEmpty ? tr('لا يوجد') : description}
+روابط الصور:
+$imageList
+
+نفّذ المطلوب التالي، حتى لو كانت الأداة لا تدعم كل الخطوات:
+أولاً — الصورة: افتح/استخدم الصور من الروابط أعلاه وأنشئ نسخة أو أكثر احترافية مناسبة لمتجر إلكتروني. حافظ بدقة على هوية المنتج وشكله الحقيقي ولونه وشعاره وتفاصيله؛ حسّن الإضاءة والخلفية والتكوين فقط، ولا تضف أجزاء أو خصائص غير موجودة. إذا لم تتمكن من جلب الصورة من الرابط مباشرة، اطلب مني رفع الصورة من جهازي ثم طبّق عليها التعليمات نفسها. لا تكتفِ بوصف التعديلات إذا كانت الأداة قادرة على إنشاء/تحرير الصورة؛ أنشئ الصورة المعدلة فعلياً.
+ثانياً — النص: اكتب بالعربية عنواناً تسويقياً جذاباً، ووصفاً احترافياً موجزاً، و3 إلى 5 نقاط مزايا، وعبارة دعوة للشراء. لا تخترع خامة أو مقاساً أو ضماناً أو ميزة غير مذكورة أو ظاهرة.
+أخرج النتيجة بهذا الترتيب: الصور المعدلة أولاً، ثم العنوان والوصف والنقاط وعبارة الشراء. هذه التعليمات مقصودة لتكون عامة وتعمل مع أي أداة ذكاء اصطناعي تدعم النص والصور.''';
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title:  Row(
+            children: [
+              Icon(Icons.auto_awesome, color: Colors.deepPurple),
+              SizedBox(width: 8),
+              Text(tr('مساعد AI للمنتج')),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                   Text(tr('اختر المنصة التي تريد استخدام البرومبت معها:')),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: selected,
+                    decoration:  InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: tr('منصة الذكاء الاصطناعي'),
+                    ),
+                    items: platforms
+                        .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => selected = value);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    trParams('البرومبت يتضمن {p1} رابط صورة ويطلب إنشاء صورة معدلة ووصف تسويقي. إذا لم تفتح الأداة الرابط، ارفع الصورة إليها يدويًا.', {'p1': images.length}),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 150,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        prompt,
+                        textDirection: TextDirection.rtl,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child:  Text(tr('إغلاق')),
+            ),
+            OutlinedButton.icon(
+              onPressed: selected == 'نسخ حر'
+                  ? null
+                  : () async {
+                      // انسخ البرومبت أولًا، ثم افتح المنصة المختارة.
+                      await Clipboard.setData(ClipboardData(text: prompt));
+                      final uri = Uri.parse(platformUrls[selected]!);
+                      final opened = await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
+                      );
+                      if (!dialogContext.mounted) return;
+                      if (opened) {
+                        Navigator.pop(dialogContext);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              trParams('تم نسخ البرومبت وفتح {p1} — الصقه هناك.', {'p1': selected}),
+                            ),
+                          ),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                           SnackBar(
+                            content: Text(
+                              tr('تم نسخ البرومبت، لكن تعذر فتح المنصة. افتحها يدويًا والصق البرومبت.'),
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              icon: const Icon(Icons.copy_all),
+              label:  Text(tr('نسخ البرومبت وفتح الأداة')),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: prompt));
+                if (!dialogContext.mounted) return;
+                Navigator.pop(dialogContext);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(trParams('تم نسخ البرومبت — الصقه في {p1}', {'p1': selected})),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.copy),
+              label:  Text(tr('نسخ البرومبت')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ========== الصور ==========
 
   Future<void> _pickImages(String sku) async {
@@ -195,7 +360,10 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
 
     if (pickedFiles.isEmpty) return;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _uploadingImageSkus.add(sku);
+    });
 
     try {
       final compressedImages = await Future.wait(
@@ -204,9 +372,9 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
 
       setState(() {
         _tempImages[sku] ??= [];
-        _tempImages[sku]!.addAll(
-          compressedImages.where((url) => url != null).cast<String>(),
-        );
+        final uploadedUrls = compressedImages.whereType<String>().toList();
+        _tempImages[sku]!.addAll(uploadedUrls);
+        _pendingUploadedImageUrls.addAll(uploadedUrls);
         _modifiedItems.add(sku);
         _updateChangesCount();
       });
@@ -214,13 +382,18 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ في رفع الصور: $e'),
+            content: Text(trParams('خطأ في رفع الصور: {p1}', {'p1': e})),
             backgroundColor: Colors.red,
           ),
         );
       }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _uploadingImageSkus.remove(sku);
+        });
+      }
     }
   }
 
@@ -260,6 +433,12 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
   }
 
   void _removeImage(String sku, String imageUrl) {
+    final wasPendingUpload = _pendingUploadedImageUrls.remove(imageUrl);
+    if (wasPendingUpload) {
+      _storage.refFromURL(imageUrl).delete().catchError((Object e) {
+        debugPrint('Could not delete removed temporary image: $e');
+      });
+    }
     setState(() {
       _tempImages[sku]?.remove(imageUrl);
       if (_tempImages[sku]?.isEmpty ?? false) {
@@ -289,7 +468,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('السعر غير صالح للمنتج: $sku'),
+                content: Text(trParams('السعر غير صالح للمنتج: {p1}', {'p1': sku})),
                 backgroundColor: Colors.orange,
               ),
             );
@@ -316,6 +495,8 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
             sizes: sizes,
           );
           updatedCount++;
+          final savedImages = _tempImages[sku] ?? const <String>[];
+          _pendingUploadedImageUrls.removeAll(savedImages);
         } else {
           await _service.addToStore(
             groupId: widget.groupId,
@@ -327,13 +508,15 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
             sizes: sizes,
           );
           addedCount++;
+          final savedImages = _tempImages[sku] ?? const <String>[];
+          _pendingUploadedImageUrls.removeAll(savedImages);
         }
       }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ تم: $addedCount إضافة جديدة، $updatedCount تحديث'),
+            content: Text(trParams('✅ تم: {p1} إضافة جديدة، {p2} تحديث', {'p1': addedCount, 'p2': updatedCount})),
             backgroundColor: Colors.green,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
@@ -349,7 +532,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ: $e'),
+            content: Text(trParams('❌ خطأ: {p1}', {'p1': e})),
             backgroundColor: Colors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -376,22 +559,21 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
               size: 28,
             ),
             const SizedBox(width: 12),
-            const Text('إزالة من المتجر'),
+             Text(tr('إزالة من المتجر')),
           ],
         ),
         content: Text(
-          'هل أنت متأكد من إزالة "${item.name}" من المتجر الإلكتروني؟\n\n'
-          '⚠️ سيتم حذف الصور والسعر الخاص بالمتجر.',
+          trParams('هل أنت متأكد من إزالة "{p1}" من المتجر الإلكتروني؟\n\n⚠️ سيتم حذف الصور والسعر الخاص بالمتجر.', {'p1': item.name}),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(context, true),
             icon: const Icon(Icons.delete_forever),
-            label: const Text('إزالة'),
+            label:  Text(tr('إزالة')),
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
@@ -422,8 +604,8 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('🗑️ تمت الإزالة من المتجر'),
+             SnackBar(
+              content: Text(tr('🗑️ تمت الإزالة من المتجر')),
               backgroundColor: Colors.green,
             ),
           );
@@ -431,7 +613,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('❌ خطأ: $e'), backgroundColor: Colors.red),
+            SnackBar(content: Text(trParams('❌ خطأ: {p1}', {'p1': e})), backgroundColor: Colors.red),
           );
         }
       } finally {
@@ -496,14 +678,14 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
           color: Colors.amber,
           size: 42,
         ),
-        title: const Text(
-          'وصلت إلى حد منتجات خطتك',
+        title:  Text(
+          tr('وصلت إلى حد منتجات خطتك'),
           textAlign: TextAlign.center,
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         content: Text(
           uid == creatorId
-              ? 'خطتك الحالية تسمح بإضافة ${_maxProductsInStore ?? 0} منتجاً فقط. قم بترقية خطتك لإضافة منتجات أخرى.'
+              ? trParams('خطتك الحالية تسمح بإضافة {p1} منتجاً فقط. قم بترقية خطتك لإضافة منتجات أخرى.', {'p1': _maxProductsInStore ?? 0})
               : 'خطتك الحالية تسمح بإضافة ${_maxProductsInStore ?? 0} منتجاً فقط. تواصل مع صاحب المتجر لترقية خطته وإضافة منتجات أخرى.',
           textAlign: TextAlign.center,
         ),
@@ -522,7 +704,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                 : () {
                     Navigator.pop(context);
                   },
-            child: const Text('حسناً'),
+            child:  Text(tr('حسناً')),
           ),
         ],
       ),
@@ -545,9 +727,9 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
     if (_isLoadingPlanLimit || _isLoadingStoreProductsCount) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+           SnackBar(
             content: Text(
-              'جارٍ التحقق من المنتجات وحد الخطة، حاول مرة أخرى بعد لحظة.',
+              tr('جارٍ التحقق من المنتجات وحد الخطة، حاول مرة أخرى بعد لحظة.'),
             ),
           ),
         );
@@ -588,8 +770,8 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
         elevation: 0,
         backgroundColor: theme.primaryColor,
         foregroundColor: Colors.white,
-        title: const Text(
-          'اختيار منتجات المتجر',
+        title:  Text(
+          tr('اختيار منتجات المتجر'),
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
@@ -649,7 +831,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                   textDirection: TextDirection.rtl,
                   textAlign: TextAlign.right,
                   decoration: InputDecoration(
-                    hintText: 'ابحث بالاسم أو الكود...',
+                    hintText: tr('ابحث بالاسم أو الكود...'),
                     hintTextDirection: TextDirection.rtl,
                     filled: true,
                     fillColor: Colors.white,
@@ -701,8 +883,8 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                     ),
                     child: Text(
                       (_isLoadingPlanLimit || _isLoadingStoreProductsCount)
-                          ? 'جارٍ تحميل بيانات حد المنتجات...'
-                          : 'منتجات المتجر: ${_existingStoreProductSkus.length + _selectedItems.length}${_maxProductsInStore == null ? '' : ' / $_maxProductsInStore'}',
+                          ? tr('جارٍ تحميل بيانات حد المنتجات...')
+                          : '${tr('منتجات المتجر:')} ${_existingStoreProductSkus.length + _selectedItems.length}${_maxProductsInStore == null ? '' : ' / $_maxProductsInStore'}',
                       style: TextStyle(
                         color: theme.primaryColor,
                         fontWeight: FontWeight.w600,
@@ -776,7 +958,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildSectionHeader(
-                        '✅ منتجات في المتجر',
+                        tr('✅ منتجات في المتجر'),
                         '',
                         Colors.green,
                       ),
@@ -788,7 +970,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                   card = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildSectionHeader('📦 أصناف المخزون', '', Colors.blue),
+                      _buildSectionHeader(tr('📦 أصناف المخزون'), '', Colors.blue),
                       card,
                     ],
                   );
@@ -830,6 +1012,8 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
       onConfirmRemoveFromStore: _confirmRemoveFromStore,
       onNotifyChange: _updateChangesCount,
       pickImages: _pickImages,
+      onShowAiPrompt: (images) => _showAiPromptDialog(item, images),
+      isUploadingImages: _uploadingImageSkus.contains(item.sku),
     );
   }
 
@@ -845,12 +1029,12 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
           ),
           const SizedBox(height: 16),
           Text(
-            'لا توجد أصناف في المخزون',
+            tr('لا توجد أصناف في المخزون'),
             style: TextStyle(fontSize: 18, color: Colors.grey.shade500),
           ),
           const SizedBox(height: 8),
           Text(
-            'أضف أصنافاً أولاً من شاشة المخزون',
+            tr('أضف أصنافاً أولاً من شاشة المخزون'),
             style: TextStyle(color: Colors.grey.shade400),
           ),
         ],
@@ -867,7 +1051,7 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
             Icon(Icons.search_off, size: 64, color: Colors.grey.shade300),
             const SizedBox(height: 16),
             Text(
-              'لا توجد نتائج لـ "$_searchQuery"',
+              trParams('لا توجد نتائج لـ "{p1}"', {'p1': _searchQuery}),
               style: TextStyle(fontSize: 16, color: Colors.grey.shade500),
             ),
           ],
@@ -953,10 +1137,10 @@ class _SelectProductsScreenState extends State<SelectProductsScreen> {
                 : const Icon(Icons.save_rounded),
             label: Text(
               _isLoading
-                  ? 'جاري الحفظ...'
+                  ? tr('جاري الحفظ...')
                   : hasChanges
-                  ? 'حفظ التغييرات (${_selectedItems.length + _modifiedItems.length})'
-                  : 'لا توجد تغييرات',
+                  ? trParams('حفظ التغييرات ({p1})', {'p1': _selectedItems.length + _modifiedItems.length})
+                  : tr('لا توجد تغييرات'),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             style: ElevatedButton.styleFrom(
@@ -995,6 +1179,8 @@ class _ItemCardWidget extends StatefulWidget {
   final Function(InventoryItemModel) onConfirmRemoveFromStore;
   final VoidCallback onNotifyChange;
   final Function(String) pickImages;
+  final Function(List<String>) onShowAiPrompt;
+  final bool isUploadingImages;
   final bool isClothes;
 
   const _ItemCardWidget({
@@ -1013,6 +1199,8 @@ class _ItemCardWidget extends StatefulWidget {
     required this.onConfirmRemoveFromStore,
     required this.onNotifyChange,
     required this.pickImages,
+    required this.onShowAiPrompt,
+    required this.isUploadingImages,
     required this.isClothes,
   });
 
@@ -1121,8 +1309,8 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     children: [
                       const Icon(Icons.palette, color: Colors.deepPurple),
                       const SizedBox(width: 8),
-                      const Text(
-                        'اختيار الألوان المتاحة',
+                       Text(
+                        tr('اختيار الألوان المتاحة'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -1139,7 +1327,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                           widget.onNotifyChange();
                         },
                         icon: const Icon(Icons.clear_all, size: 18),
-                        label: const Text('مسح الكل'),
+                        label:  Text(tr('مسح الكل')),
                       ),
                     ],
                   ),
@@ -1240,7 +1428,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     child: ElevatedButton.icon(
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.check),
-                      label: Text('تم اختيار ${currentColors.length} لون'),
+                      label: Text(trParams('تم اختيار {p1} لون', {'p1': currentColors.length})),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -1291,8 +1479,8 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     children: [
                       const Icon(Icons.straighten, color: Colors.deepOrange),
                       const SizedBox(width: 8),
-                      const Text(
-                        'اختيار المقاسات المتاحة',
+                       Text(
+                        tr('اختيار المقاسات المتاحة'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -1309,7 +1497,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                           widget.onNotifyChange();
                         },
                         icon: const Icon(Icons.clear_all, size: 18),
-                        label: const Text('مسح الكل'),
+                        label:  Text(tr('مسح الكل')),
                       ),
                     ],
                   ),
@@ -1376,7 +1564,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     child: ElevatedButton.icon(
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.check),
-                      label: Text('تم اختيار ${currentSizes.length} مقاس'),
+                      label: Text(trParams('تم اختيار {p1} مقاس', {'p1': currentSizes.length})),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -1493,7 +1681,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'كود: ${widget.item.sku}',
+                            trParams('كود: {p1}', {'p1': widget.item.sku}),
                             style: TextStyle(
                               color: Colors.grey.shade600,
                               fontSize: 12,
@@ -1524,7 +1712,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                               color: Colors.grey.shade500,
                             ),
                             Text(
-                              'تكلفة: ${widget.item.coast.toStringAsFixed(2)}',
+                              trParams('تكلفة: {p1}', {'p1': widget.item.coast.toStringAsFixed(2)}),
                               style: TextStyle(
                                 color: Colors.grey.shade600,
                                 fontSize: 13,
@@ -1545,7 +1733,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              'سعر المتجر: ${widget.item.storePrice!.toStringAsFixed(2)} ',
+                              trParams('سعر المتجر: {p1} ', {'p1': widget.item.storePrice!.toStringAsFixed(2)}),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -1599,8 +1787,8 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                           Icons.delete_forever,
                           color: Colors.red,
                         ),
-                        label: const Text(
-                          'إزالة من المتجر',
+                        label:  Text(
+                          tr('إزالة من المتجر'),
                           style: TextStyle(
                             color: Colors.red,
                             fontWeight: FontWeight.bold,
@@ -1646,7 +1834,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
               ),
               const SizedBox(width: 6),
               Text(
-                'خيارات المنتج (اختياري)',
+                tr('خيارات المنتج (اختياري)'),
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.grey.shade700,
@@ -1665,7 +1853,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${currentColors.length} لون · ${currentSizes.length} مقاس',
+                    trParams('{p1} لون · {p2} مقاس', {'p1': currentColors.length, 'p2': currentSizes.length}),
                     style: const TextStyle(
                       fontSize: 11,
                       color: Colors.deepPurple,
@@ -1691,7 +1879,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     color: Colors.deepPurple,
                   ),
                   label: Text(
-                    currentColors.isEmpty ? 'اختيار الألوان' : 'تعديل الألوان',
+                    currentColors.isEmpty ? tr('اختيار الألوان') : tr('تعديل الألوان'),
                     style: const TextStyle(
                       color: Colors.deepPurple,
                       fontWeight: FontWeight.w500,
@@ -1716,7 +1904,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                     color: Colors.deepOrange,
                   ),
                   label: Text(
-                    currentSizes.isEmpty ? 'اختيار المقاسات' : 'تعديل المقاسات',
+                    currentSizes.isEmpty ? tr('اختيار المقاسات') : tr('تعديل المقاسات'),
                     style: const TextStyle(
                       color: Colors.deepOrange,
                       fontWeight: FontWeight.w500,
@@ -1741,7 +1929,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
   Widget _buildColorPreviewRow(Set<String> currentColors) {
     if (currentColors.isEmpty) {
       return Text(
-        'لم يتم اختيار ألوان',
+        tr('لم يتم اختيار ألوان'),
         style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
       );
     }
@@ -1801,7 +1989,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
   Widget _buildSizePreviewRow(Set<String> currentSizes) {
     if (currentSizes.isEmpty) {
       return Text(
-        'لم يتم اختيار مقاسات',
+        tr('لم يتم اختيار مقاسات'),
         style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
       );
     }
@@ -1857,8 +2045,8 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
                 right: Radius.circular(12),
               ),
             ),
-            child: const Text(
-              'سعر البيع:',
+            child:  Text(
+              tr('سعر البيع:'),
               style: TextStyle(fontWeight: FontWeight.w500),
             ),
           ),
@@ -1895,7 +2083,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
         textAlign: TextAlign.right,
         textDirection: TextDirection.rtl,
         decoration: InputDecoration(
-          hintText: 'وصف تسويقي للمتجر (اختياري)...',
+          hintText: tr('وصف تسويقي للمتجر (اختياري)...'),
           hintTextDirection: TextDirection.rtl,
           border: InputBorder.none,
           contentPadding: const EdgeInsets.all(16),
@@ -1917,7 +2105,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
             Icon(Icons.image_outlined, color: Colors.grey.shade600),
             const SizedBox(width: 8),
             Text(
-              'صور المنتج في المتجر',
+              tr('صور المنتج في المتجر'),
               style: TextStyle(
                 fontWeight: FontWeight.w600,
                 color: Colors.grey.shade700,
@@ -1926,7 +2114,7 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
             const Spacer(),
             if (currentImages.isNotEmpty)
               Text(
-                '${currentImages.length} صورة',
+                trParams('{p1} صورة', {'p1': currentImages.length}),
                 style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
               ),
           ],
@@ -1990,9 +2178,19 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () => widget.pickImages(sku),
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('إضافة صور'),
+            onPressed: widget.isUploadingImages
+                ? null
+                : () => widget.pickImages(sku),
+            icon: widget.isUploadingImages
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_photo_alternate_outlined),
+            label: Text(
+              widget.isUploadingImages ? tr('جاري رفع الصور...') : tr('إضافة صور'),
+            ),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 12),
               shape: RoundedRectangleBorder(
@@ -2001,6 +2199,34 @@ class _ItemCardWidgetState extends State<_ItemCardWidget> {
             ),
           ),
         ),
+        if (widget.isUploadingImages) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(),
+          const SizedBox(height: 4),
+           Text(
+            tr('يتم رفع الصور إلى التخزين السحابي، انتظر حتى يكتمل الرفع.'),
+            style: TextStyle(fontSize: 12, color: Colors.deepPurple),
+          ),
+        ],
+        if (currentImages.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => widget.onShowAiPrompt(currentImages),
+              icon: const Icon(Icons.auto_awesome),
+              label:  Text(tr('AI — جهّز الصور والوصف الاحترافي')),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.deepPurple,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

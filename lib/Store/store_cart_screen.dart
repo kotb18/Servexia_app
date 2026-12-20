@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:maintenance/Store/store_cart_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreCartScreen extends StatefulWidget {
   final String groupId;
@@ -88,7 +89,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('سلة المشتريات')),
+      appBar: AppBar(title:  Text(tr('سلة المشتريات'))),
       // 🆕 Loader أثناء التحميل — مش هتشوف شاشة فاضية تاني
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -181,8 +182,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
-                            'اللون: ${item.selectedColor ?? "غير محدد"} | '
-                            'المقاس: ${item.selectedSize ?? "غير محدد"}',
+                            trParams('اللون: {p1} | المقاس: {p2}', {'p1': item.selectedColor ?? "غير محدد", 'p2': item.selectedSize ?? "غير محدد"}),
                             style: const TextStyle(
                               color: Colors.grey,
                               fontSize: 12,
@@ -256,11 +256,11 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
       child: SafeArea(
         child: Column(
           children: [
-            _buildSummaryRow('المجموع الفرعي', cart.subtotal),
-            _buildSummaryRow('مصاريف الشحن', widget.shippingFee),
+            _buildSummaryRow(tr('المجموع الفرعي'), cart.subtotal),
+            _buildSummaryRow(tr('مصاريف الشحن'), widget.shippingFee),
             const Divider(),
             _buildSummaryRow(
-              'الإجمالي',
+              tr('الإجمالي'),
               cart.subtotal + widget.shippingFee,
               isTotal: true,
             ),
@@ -271,8 +271,8 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
               child: ElevatedButton.icon(
                 onPressed: _goToCheckout,
                 icon: const Icon(Icons.payment),
-                label: const Text(
-                  'إتمام الشراء',
+                label:  Text(
+                  tr('إتمام الشراء'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
@@ -309,13 +309,13 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
             color: Colors.grey.shade300,
           ),
           const SizedBox(height: 16),
-          const Text(
-            'السلة فارغة',
+           Text(
+            tr('السلة فارغة'),
             style: TextStyle(fontSize: 18, color: Colors.grey),
           ),
           const SizedBox(height: 8),
           Text(
-            'أضف منتجات من المتجر أولاً',
+            tr('أضف منتجات من المتجر أولاً'),
             style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
           ),
         ],

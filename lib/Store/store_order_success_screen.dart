@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:maintenance/Store/store_order_model.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class StoreOrderSuccessScreen extends StatelessWidget {
   final StoreOrderModel order;
@@ -58,7 +59,7 @@ class StoreOrderSuccessScreen extends StatelessWidget {
   /// 📤 مشاركة عامة (أي تطبيق)
   /// ═══════════════════════════════════════════════════════════════════
   void _shareGeneric() {
-    Share.share(_shareText, subject: 'طلب #${order.orderNumber}');
+    Share.share(_shareText, subject: '${tr('طلب #')} ${order.orderNumber}');
   }
 
   /// ═══════════════════════════════════════════════════════════════════
@@ -114,8 +115,8 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                 const SizedBox(height: 32),
 
                 // عنوان
-                const Text(
-                  'تم تأكيد طلبك بنجاح! 🎉',
+                 Text(
+                  tr('تم تأكيد طلبك بنجاح! 🎉'),
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
@@ -131,7 +132,7 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(25),
                   ),
                   child: Text(
-                    'رقم الطلب: #${order.orderNumber}',
+                    trParams('رقم الطلب: #{p1}', {'p1': order.orderNumber}),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
@@ -154,22 +155,22 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildDetailRow('الاسم', order.customerInfo.name),
-                        _buildDetailRow('الهاتف', order.customerInfo.phone),
+                        _buildDetailRow(tr('الاسم'), order.customerInfo.name),
+                        _buildDetailRow(tr('الهاتف'), order.customerInfo.phone),
                         _buildDetailRow(
-                          'العنوان',
+                          tr('العنوان'),
                           order.shippingAddress.formattedAddress,
                         ),
                         _buildDetailRow(
-                          'طريقة الدفع',
+                          tr('طريقة الدفع'),
                           _getPaymentMethodText(order.paymentMethod),
                         ),
                         const Divider(height: 24),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'الإجمالي',
+                             Text(
+                              tr('الإجمالي'),
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 18,
@@ -207,7 +208,7 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'سنقوم بالتواصل معك قريباً لتأكيد الطلب وترتيب التوصيل.',
+                          tr('سنقوم بالتواصل معك قريباً لتأكيد الطلب وترتيب التوصيل.'),
                           style: TextStyle(color: Colors.amber.shade900),
                         ),
                       ),
@@ -225,8 +226,8 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                   child: ElevatedButton.icon(
                     onPressed: () => _shareOnWhatsApp(context),
                     icon: const Icon(Icons.chat),
-                    label: const Text(
-                      'مشاركة عبر واتساب',
+                    label:  Text(
+                      tr('مشاركة عبر واتساب'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -253,8 +254,8 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: _shareGeneric,
                     icon: const Icon(Icons.share),
-                    label: const Text(
-                      'مشاركة الطلب',
+                    label:  Text(
+                      tr('مشاركة الطلب'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -278,7 +279,7 @@ class StoreOrderSuccessScreen extends StatelessWidget {
                   child: TextButton(
                     onPressed: () => _backToStore(context),
                     child: Text(
-                      'العودة للمتجر',
+                      tr('العودة للمتجر'),
                       style: TextStyle(
                         fontSize: 16,
                         color: Colors.grey.shade600,
@@ -324,13 +325,13 @@ class StoreOrderSuccessScreen extends StatelessWidget {
   String _getPaymentMethodText(PaymentMethod method) {
     switch (method) {
       case PaymentMethod.cashOnDelivery:
-        return 'الدفع عند الاستلام';
+        return tr('الدفع عند الاستلام');
       case PaymentMethod.bankTransfer:
-        return 'تحويل بنكي';
+        return tr('تحويل بنكي');
       case PaymentMethod.fawry:
-        return 'فوري';
+        return tr('فوري');
       case PaymentMethod.card:
-        return 'بطاقة ائتمان';
+        return tr('بطاقة ائتمان');
     }
   }
 }

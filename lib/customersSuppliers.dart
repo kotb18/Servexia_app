@@ -4,7 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/branchCopy/copy_to_branch_sheet.dart';
 import 'package:maintenance/invoicePage.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/myInvoices.dart';
 
 enum PartyType { customer, supplier }
@@ -56,6 +58,8 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
   List<PartyModel> list = [];
   String searchText = '';
   PartyType? filterType;
+  /// هل يمكن نسخ بيانات هذا الفرع إلى فروع أخرى؟ (مالك الفرع فقط)
+  bool _canCopyToBranch = false;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
 
   CollectionReference<Map<String, dynamic>> get _persons => FirebaseFirestore
@@ -68,6 +72,12 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
   void initState() {
     super.initState();
     _listenToData();
+    // هل المستخدم الحالي مالك هذا الفرع؟ (لتمكين النسخ إلى فروعه الأخرى)
+    BranchCopyService()
+        .isBranchOwner(widget.groupId)
+        .then((isOwner) {
+          if (mounted) setState(() => _canCopyToBranch = isOwner);
+        });
   }
 
   void _listenToData() {
@@ -155,7 +165,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    isEditing ? 'تعديل البيانات' : 'إضافة عميل / مورد',
+                    isEditing ? tr('تعديل البيانات') : tr('إضافة عميل / مورد'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 20,
@@ -163,7 +173,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  _input(name, 'الاسم', Icons.person_outline),
+                  _input(name, tr('الاسم'), Icons.person_outline),
                   Directionality(
                     textDirection: TextDirection.ltr,
                     child: IntlPhoneField(
@@ -172,7 +182,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                           ? party!.phone
                           : null,
                       decoration: _fieldDecoration(
-                        'رقم الموبايل',
+                        tr('رقم الموبايل'),
                         Icons.phone_outlined,
                       ).copyWith(hintText: '10xxxxxxxx'),
                       onChanged: (phoneNumber) {
@@ -180,10 +190,10 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                       },
                     ),
                   ),
-                  _input(address, 'العنوان', Icons.location_on_outlined),
+                  _input(address, tr('العنوان'), Icons.location_on_outlined),
                   _input(
                     notes,
-                    'ملاحظات',
+                    tr('ملاحظات'),
                     Icons.notes_outlined,
                     keyboardType: TextInputType.multiline,
                     maxLines: 3,
@@ -192,17 +202,17 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                   DropdownButtonFormField<PartyType>(
                     value: type,
                     decoration: _fieldDecoration(
-                      'النوع',
+                      tr('النوع'),
                       Icons.category_outlined,
                     ),
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: PartyType.customer,
-                        child: Text('عميل'),
+                        child: Text(tr('عميل')),
                       ),
                       DropdownMenuItem(
                         value: PartyType.supplier,
-                        child: Text('مورد'),
+                        child: Text(tr('مورد')),
                       ),
                     ],
                     onChanged: (value) {
@@ -214,7 +224,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                     height: 52,
                     child: FilledButton.icon(
                       icon: Icon(isEditing ? Icons.save_outlined : Icons.add),
-                      label: Text(isEditing ? 'حفظ التعديلات' : 'حفظ البيانات'),
+                      label: Text(isEditing ? tr('حفظ التعديلات') : tr('حفظ البيانات')),
                       onPressed: () async {
                         if (name.text.trim().isEmpty) return;
                         Navigator.pop(context);
@@ -409,7 +419,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          item.phone.isEmpty ? 'لا يوجد رقم هاتف' : item.phone,
+                          item.phone.isEmpty ? tr('لا يوجد رقم هاتف') : item.phone,
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                         if (item.address.isNotEmpty) ...[
@@ -437,7 +447,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          isCustomer ? 'عميل' : 'مورد',
+                          isCustomer ? tr('عميل') : tr('مورد'),
                           style: TextStyle(
                             color: accent,
                             fontSize: 12,
@@ -451,10 +461,30 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                         onSelected: (value) {
                           if (value == 'edit') _showPartySheet(party: item);
                           if (value == 'delete') _confirmDelete(item);
+                          if (value == 'copy' && _canCopyToBranch) {
+                            CopyToBranchFlow.start(
+                              context: context,
+                              sourceGroupId: widget.groupId,
+                              type: BranchCopyType.customersSuppliers,
+                              ids: [item.id],
+                              itemLabel: item.name,
+                            );
+                          }
                         },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('تعديل')),
-                          PopupMenuItem(value: 'delete', child: Text('حذف')),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text(tr('تعديل')),
+                          ),
+                          if (_canCopyToBranch)
+                            PopupMenuItem(
+                              value: 'copy',
+                              child: Text(tr('نسخ إلى فرع آخر')),
+                            ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text(tr('حذف')),
+                          ),
                         ],
                       ),
                     ],
@@ -468,21 +498,21 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                     children: [
                       _actionButton(
                         icon: Icons.phone_outlined,
-                        label: 'اتصال',
+                        label: tr('اتصال'),
                         color: const Color(0xff2563eb),
                         onPressed: () => _openLink(item.phone, whatsapp: false),
                       ),
                       const SizedBox(width: 8),
                       _actionButton(
                         icon: Icons.chat_outlined,
-                        label: 'واتساب',
+                        label: tr('واتساب'),
                         color: const Color(0xff16a34a),
                         onPressed: () => _openLink(item.phone, whatsapp: true),
                       ),
                       const SizedBox(width: 8),
                       _actionButton(
                         icon: Icons.edit_outlined,
-                        label: 'تعديل',
+                        label: tr('تعديل'),
                         color: const Color(0xff7c3aed),
                         onPressed: () => _showPartySheet(party: item),
                       ),
@@ -494,7 +524,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                   child: TextButton.icon(
                     onPressed: () => _showPartySheet(party: item),
                     icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('إضافة رقم / تعديل البيانات'),
+                    label: Text(tr('إضافة رقم / تعديل البيانات')),
                   ),
                 ),
               ],
@@ -545,16 +575,16 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('تأكيد الحذف'),
-        content: Text('هل تريد حذف ${item.name}؟'),
+        title: Text(tr('تأكيد الحذف')),
+        content: Text(trParams('هل تريد حذف {name}؟', {'name': item.name})),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
+            child: Text(tr('إلغاء')),
           ),
           FilledButton.tonal(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            child: Text(tr('حذف'), style: const TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -564,20 +594,33 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
 
   @override
   Widget build(BuildContext context) {
+    // اتجاه النص حسب اللغة المختارة (RTL للعربية / LTR لغيرها)
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: LocaleController.instance.direction,
       child: Scaffold(
         backgroundColor: const Color(0xfff5f7fb),
         appBar: AppBar(
           elevation: 0,
           backgroundColor: Colors.transparent,
-          title: const Text(
-            'العملاء والموردين',
-            style: TextStyle(fontWeight: FontWeight.w800),
+          title: Text(
+            tr('العملاء والموردين'),
+            style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
+            // نسخ كل جهات التعامل إلى فرع آخر (لمالك الفرع)
+            if (_canCopyToBranch)
+              IconButton(
+                tooltip: tr('نسخ إلى فرع آخر'),
+                onPressed: () => CopyToBranchFlow.start(
+                  context: context,
+                  sourceGroupId: widget.groupId,
+                  type: BranchCopyType.customersSuppliers,
+                  itemLabel: tr('كل العملاء والموردين'),
+                ),
+                icon: const Icon(Icons.copy_all_rounded),
+              ),
             IconButton(
-              tooltip: 'إضافة',
+              tooltip: tr('إضافة'),
               onPressed: () => _showPartySheet(),
               icon: const Icon(Icons.person_add_alt_1_outlined),
             ),
@@ -586,7 +629,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _showPartySheet(),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة جديد'),
+          label: Text(tr('إضافة جديد')),
         ),
         body: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
@@ -604,12 +647,12 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                 ),
                 child: Row(
                   children: [
-                    const Expanded(
+                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'إدارة جهات التعامل',
+                            tr('إدارة جهات التعامل'),
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 19,
@@ -618,7 +661,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                           ),
                           SizedBox(height: 5),
                           Text(
-                            'تابع بيانات العملاء والموردين بسهولة',
+                            tr('تابع بيانات العملاء والموردين بسهولة'),
                             style: TextStyle(color: Colors.white70),
                           ),
                         ],
@@ -642,7 +685,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                 onChanged: (value) => setState(() => searchText = value),
                 decoration:
                     _fieldDecoration(
-                      'ابحث بالاسم أو الهاتف أو العنوان',
+                      tr('ابحث بالاسم أو الهاتف أو العنوان'),
                       Icons.search,
                     ).copyWith(
                       suffixIcon: searchText.isEmpty
@@ -662,9 +705,9 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                 child: Wrap(
                   spacing: 8,
                   children: [
-                    _filterChip('الكل', null),
-                    _filterChip('عملاء', PartyType.customer),
-                    _filterChip('موردين', PartyType.supplier),
+                    _filterChip(tr('الكل'), null),
+                    _filterChip(tr('عملاء'), PartyType.customer),
+                    _filterChip(tr('موردين'), PartyType.supplier),
                   ],
                 ),
               ),
@@ -682,7 +725,7 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'لا توجد بيانات مطابقة',
+                              tr('لا توجد بيانات مطابقة'),
                               style: TextStyle(
                                 color: Colors.grey.shade600,
                                 fontSize: 16,

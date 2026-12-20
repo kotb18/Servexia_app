@@ -4,6 +4,8 @@ import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:maintenance/myInvoices.dart';
+import 'package:maintenance/branchCopy/copy_to_branch_sheet.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:maintenance/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
@@ -29,7 +31,7 @@ class Movement {
       qty = data['qty'] ?? 0,
       unit = data['unit'] ?? '',
       note = data['note'] ?? '',
-      createdBy = data['createdBy'] ?? 'غير معروف',
+      createdBy = data['createdBy'] ?? tr('غير معروف'),
       createdAt = (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       invoiceId = data['invoiceId'] ?? '';
 }
@@ -81,7 +83,7 @@ class InventoryService {
     final double newQty = type == 'in' ? currentQty + qty : currentQty - qty;
 
     if (newQty < 0) {
-      throw Exception('الكمية غير كافية في المخزون.');
+      throw Exception(tr('الكمية غير كافية في المخزون.'));
     }
 
     // 1. تحديث الكمية الرئيسية
@@ -140,7 +142,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
                 .get();
 
             if (!itemDoc.exists) {
-              throw Exception('الصنف غير موجود');
+              throw Exception(tr('الصنف غير موجود'));
             }
 
             final itemData = itemDoc.data() as Map<String, dynamic>;
@@ -164,7 +166,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
 
             if (movementsList.isEmpty) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('لا توجد حركات مسجلة لتصديرها')),
+                 SnackBar(content: Text(tr('لا توجد حركات مسجلة لتصديرها'))),
               );
               return;
             }
@@ -179,15 +181,15 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
             if (Navigator.canPop(context)) Navigator.pop(context);
 
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('حدث خطأ أثناء إعداد التقرير: $e')),
+              SnackBar(content: Text(trParams('حدث خطأ أثناء إعداد التقرير: {p1}', {'p1': e}))),
             );
           }
         },
-        label: const Text('تقرير PDF'),
+        label:  Text(tr('تقرير PDF')),
         icon: const Icon(Icons.picture_as_pdf),
         // backgroundColor: Colors.blue.shade800,
       ),
-      appBar: AppBar(title: const Text('سجل الحركات')),
+      appBar: AppBar(title:  Text(tr('سجل الحركات'))),
       body: FirestorePagination(
         key: ValueKey(_selectedType ?? 'all'),
         query: widget.service.movementsQuery(typeFilter: _selectedType),
@@ -214,7 +216,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
         ),
 
         // ✅ حالة عدم وجود سجلات
-        onEmpty: const Center(
+        onEmpty:  Center(
           child: Padding(
             padding: EdgeInsets.all(32),
             child: Column(
@@ -223,7 +225,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
                 Icon(Icons.history, size: 64, color: Colors.grey),
                 SizedBox(height: 16),
                 Text(
-                  'لا توجد حركات مسجلة',
+                  tr('لا توجد حركات مسجلة'),
                   style: TextStyle(fontSize: 18, color: Colors.grey),
                 ),
               ],
@@ -251,10 +253,10 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
               : Icons.arrow_upward;
 
           final label = isIncoming == 'in'
-              ? 'إضافة'
+              ? tr('إضافة')
               : isIncoming == 'delete'
-              ? 'حذف'
-              : 'صرف';
+              ? tr('حذف')
+              : tr('صرف');
 
           final formattedDate = DateFormat(
             'dd/MM/yyyy - HH:mm',
@@ -282,7 +284,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('بواسطة: ${movement.createdBy}'),
+                  Text(trParams('بواسطة: {p1}', {'p1': movement.createdBy})),
 
                   if (movement.note.trim().isNotEmpty)
                     Material(
@@ -329,7 +331,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'ملاحظة',
+                                      tr('ملاحظة'),
                                       style: Theme.of(
                                         context,
                                       ).textTheme.labelMedium,
@@ -403,22 +405,22 @@ class MovementDialog extends StatelessWidget {
     final isIncoming = type == 'in';
 
     return AlertDialog(
-      title: Text(isIncoming ? 'إضافة كمية' : 'صرف كمية'),
+      title: Text(isIncoming ? tr('إضافة كمية') : tr('صرف كمية')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: qtyController,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'الكمية',
+            decoration:  InputDecoration(
+              labelText: tr('الكمية'),
               prefixIcon: Icon(Icons.numbers),
             ),
           ),
           TextField(
             controller: noteController,
-            decoration: const InputDecoration(
-              labelText: 'ملاحظة (اختياري)',
+            decoration:  InputDecoration(
+              labelText: tr('ملاحظة (اختياري)'),
               prefixIcon: Icon(Icons.note),
             ),
           ),
@@ -427,7 +429,7 @@ class MovementDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child:  Text(tr('إلغاء')),
         ),
         ElevatedButton(
           onPressed: () {
@@ -437,7 +439,7 @@ class MovementDialog extends StatelessWidget {
             Navigator.pop(context);
             onSave(qty, noteController.text.trim());
           },
-          child: const Text('حفظ'),
+          child:  Text(tr('حفظ')),
         ),
       ],
     );
@@ -472,15 +474,21 @@ class _InventoryItemDetailsScreenRefactoredState
   late final InventoryService _service;
   bool _loading = false;
   Map<String, dynamic>? _latestItemData;
+  /// هل يمكن نسخ هذا الصنف إلى فروع أخرى؟ (مالك الفرع فقط)
+  bool _canCopyToBranch = false;
 
   String get _currentUser =>
-      FirebaseAuth.instance.currentUser?.displayName ?? 'غير معروف';
+      FirebaseAuth.instance.currentUser?.displayName ?? tr('غير معروف');
 
   @override
   void initState() {
     print('vvvvvvvvvvvvvvvvvvv${widget.country}');
     super.initState();
     _service = InventoryService(groupId: widget.groupId, itemId: widget.itemId);
+    // هل المستخدم الحالي مالك هذا الفرع؟ (لتمكين النسخ إلى فروعه الأخرى)
+    BranchCopyService().isBranchOwner(widget.groupId).then((isOwner) {
+      if (mounted) setState(() => _canCopyToBranch = isOwner);
+    });
   }
 
   Future<void> _handleMovement(String type, double qty, String? note) async {
@@ -495,7 +503,7 @@ class _InventoryItemDetailsScreenRefactoredState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'تمت عملية ${type == 'in' ? 'الإضافة' : 'الصرف'} بنجاح',
+            '${tr('تمت عملية')} ${type == 'in' ? 'الإضافة' : 'الصرف'} بنجاح',
           ),
         ),
       );
@@ -532,20 +540,36 @@ class _InventoryItemDetailsScreenRefactoredState
         ? MovementHistoryScreen(service: _service)
         : Scaffold(
             appBar: AppBar(
-              title: const Text(
-                'تفاصيل الصنف',
+              title:  Text(
+                tr('تفاصيل الصنف'),
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               actions: [
+                // زر نسخ الصنف إلى فرع آخر (لمالك الفرع)
+                if (_canCopyToBranch && !widget.deletedItems)
+                  IconButton(
+                    icon: const Icon(Icons.copy_outlined),
+                    tooltip: tr('نسخ الصنف إلى فرع آخر'),
+                    onPressed: () => CopyToBranchFlow.start(
+                      context: context,
+                      sourceGroupId: widget.groupId,
+                      type: BranchCopyType.inventoryItems,
+                      ids: [widget.itemId],
+                      itemLabel: trParams(
+                          'الصنف "{label}"',
+                          {'label': _latestItemData?['name'] ?? widget.itemId},
+                      ),
+                    ),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.auto_awesome),
-                  tooltip: 'مساعدة AI للصنف',
+                  tooltip: tr('مساعدة AI للصنف'),
                   onPressed: () {
                     // يتم تمرير بيانات الصنف الحية من StreamBuilder عند الضغط.
                     final item = _latestItemData;
                     if (item == null) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('بيانات الصنف غير جاهزة')),
+                         SnackBar(content: Text(tr('بيانات الصنف غير جاهزة'))),
                       );
                       return;
                     }
@@ -555,7 +579,7 @@ class _InventoryItemDetailsScreenRefactoredState
                 IconButton(
                   icon: const Icon(Icons.history),
                   onPressed: _openMovementsHistory,
-                  tooltip: 'سجل الحركات',
+                  tooltip: tr('سجل الحركات'),
                 ),
               ],
             ),
@@ -567,17 +591,17 @@ class _InventoryItemDetailsScreenRefactoredState
                 }
                 if (snap.hasError) {
                   return Center(
-                    child: Text('خطأ في تحميل البيانات: ${snap.error}'),
+                    child: Text(trParams('خطأ في تحميل البيانات: {p1}', {'p1': snap.error})),
                   );
                 }
                 if (!snap.hasData || !snap.data!.exists) {
-                  return const Center(child: Text('الصنف غير موجود.'));
+                  return  Center(child: Text(tr('الصنف غير موجود.')));
                 }
 
                 final item = snap.data!.data()!;
                 _latestItemData = item;
                 final currentQuantity = item['quantity'] ?? 0;
-                final unit = item['unit'] ?? 'وحدة';
+                final unit = item['unit'] ?? tr('وحدة');
 
                 return Stack(
                   children: [
@@ -599,7 +623,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        item['name'] ?? 'صنف غير مسمى',
+                                        item['name'] ?? tr('صنف غير مسمى'),
                                         style: Theme.of(context)
                                             .textTheme
                                             .headlineMedium
@@ -616,9 +640,9 @@ class _InventoryItemDetailsScreenRefactoredState
                                         await showDialog<bool>(
                                           context: context,
                                           builder: (context) => AlertDialog(
-                                            title: const Text('تأكيد الحذف'),
-                                            content: const Text(
-                                              'هل أنت متأكد أنك تريد حذف هذا الصنف؟',
+                                            title:  Text(tr('تأكيد الحذف')),
+                                            content:  Text(
+                                              tr('هل أنت متأكد أنك تريد حذف هذا الصنف؟'),
                                             ),
                                             actions: [
                                               TextButton(
@@ -626,7 +650,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                                   context,
                                                   false,
                                                 ),
-                                                child: const Text('إلغاء'),
+                                                child:  Text(tr('إلغاء')),
                                               ),
                                               ElevatedButton(
                                                 onPressed: () async {
@@ -666,7 +690,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                                 style: ElevatedButton.styleFrom(
                                                   backgroundColor: Colors.red,
                                                 ),
-                                                child: const Text('حذف'),
+                                                child:  Text(tr('حذف')),
                                               ),
                                             ],
                                           ),
@@ -674,9 +698,9 @@ class _InventoryItemDetailsScreenRefactoredState
                                         ScaffoldMessenger.of(
                                           context,
                                         ).showSnackBar(
-                                          const SnackBar(
+                                           SnackBar(
                                             content: Text(
-                                              'تم حذف الصنف بنجاح.',
+                                              tr('تم حذف الصنف بنجاح.'),
                                             ),
                                           ),
                                         );
@@ -694,7 +718,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                     Expanded(
                                       child: _buildDetailRow(
                                         context,
-                                        'سعر الوحدة',
+                                        tr('سعر الوحدة'),
                                         '${item['price'] ?? 0.0}',
                                         Icons.attach_money,
                                         item['price'] != null &&
@@ -718,7 +742,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                 ),
                                 _buildDetailRow(
                                   context,
-                                  'الكمية الحالية',
+                                  tr('الكمية الحالية'),
                                   '$currentQuantity $unit',
                                   Icons.inventory_2_outlined,
                                   currentQuantity > 0
@@ -727,21 +751,21 @@ class _InventoryItemDetailsScreenRefactoredState
                                 ),
                                 _buildDetailRow(
                                   context,
-                                  'كود الصنف',
-                                  item['sku'] ?? 'غير محدد',
+                                  tr('كود الصنف'),
+                                  item['sku'] ?? tr('غير محدد'),
                                   Icons.qr_code,
                                 ),
                                 _buildDetailRow(
                                   context,
-                                  'المخزن',
-                                  item['location'] ?? 'غير محدد',
+                                  tr('المخزن'),
+                                  item['location'] ?? tr('غير محدد'),
                                   Icons.location_on_outlined,
                                 ),
                                 if (item['notes'] != null &&
                                     item['notes'].toString().isNotEmpty)
                                   _buildDetailRow(
                                     context,
-                                    'ملاحظات',
+                                    tr('ملاحظات'),
                                     item['notes'],
                                     Icons.note_alt_outlined,
                                   ),
@@ -752,7 +776,7 @@ class _InventoryItemDetailsScreenRefactoredState
                         const SizedBox(height: 30),
                         // 4.2. شريط الإجراءات (Actions Bar)
                         Text(
-                          'إدارة حركة المخزون',
+                          tr('إدارة حركة المخزون'),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 10),
@@ -764,7 +788,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                     ? null
                                     : () => _openMovementDialog('in'),
                                 icon: const Icon(Icons.add_circle_outline),
-                                label: const Text('إضافة كمية'),
+                                label:  Text(tr('إضافة كمية')),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.green.shade600,
                                   foregroundColor: Colors.white,
@@ -784,7 +808,7 @@ class _InventoryItemDetailsScreenRefactoredState
                                     ? null
                                     : () => _openMovementDialog('out'),
                                 icon: const Icon(Icons.remove_circle_outline),
-                                label: const Text('صرف كمية'),
+                                label:  Text(tr('صرف كمية')),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.red.shade600,
                                   foregroundColor: Colors.white,
@@ -873,19 +897,19 @@ class _InventoryItemDetailsScreenRefactoredState
                     child: const Icon(Icons.auto_awesome, color: Colors.teal),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'مساعد المنتج الذكي',
+                          tr('مساعد المنتج الذكي'),
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         Text(
-                          'استفسر عن المنتج والسعر',
+                          tr('استفسر عن المنتج والسعر'),
                           style: TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ],
@@ -900,12 +924,12 @@ class _InventoryItemDetailsScreenRefactoredState
                   backgroundColor: Color(0xFFE0F2F1),
                   child: Icon(Icons.copy_rounded, color: Colors.teal),
                 ),
-                title: const Text(
-                  'نسخ البرومبت فقط',
+                title:  Text(
+                  tr('نسخ البرومبت فقط'),
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
-                subtitle: const Text(
-                  'جاهز للصق في أي أداة AI',
+                subtitle:  Text(
+                  tr('جاهز للصق في أي أداة AI'),
                   style: TextStyle(fontSize: 12),
                 ),
                 onTap: () {
@@ -935,7 +959,7 @@ class _InventoryItemDetailsScreenRefactoredState
                     ),
                   ),
                   title: Text(
-                    'نسخ وفتح ${tool.name}',
+                    trParams('نسخ وفتح {p1}', {'p1': tool.name}),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   trailing: const Icon(Icons.open_in_new_rounded, size: 19),
@@ -971,14 +995,14 @@ class _InventoryItemDetailsScreenRefactoredState
         'country',
       ],
       fallback: widget.country.trim().isEmpty
-          ? 'غير متوفر'
+          ? tr('غير متوفر')
           : widget.country.trim(),
     );
     final productName = readValue([
       'name',
       'productName',
       'itemName',
-    ], fallback: 'صنف غير مسمى');
+    ], fallback: tr('صنف غير مسمى'));
     final sku = readValue(['sku', 'code']);
     final price = readValue(['price']);
     final unit = readValue(['unit']);
@@ -1006,13 +1030,13 @@ class _InventoryItemDetailsScreenRefactoredState
       await Clipboard.setData(ClipboardData(text: _buildItemAiPrompt(item)));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم نسخ برومبت المنتج والسعر')),
+         SnackBar(content: Text(tr('تم نسخ برومبت المنتج والسعر'))),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر نسخ البرومبت: $e')));
+      ).showSnackBar(SnackBar(content: Text(trParams('تعذر نسخ البرومبت: {p1}', {'p1': e}))));
     }
   }
 
@@ -1032,8 +1056,8 @@ class _InventoryItemDetailsScreenRefactoredState
         SnackBar(
           content: Text(
             launched
-                ? 'تم نسخ البرومبت. الصقه في $aiName'
-                : 'تم نسخ البرومبت، لكن تعذر فتح $aiName',
+                ? trParams('تم نسخ البرومبت. الصقه في {p1}', {'p1': aiName})
+                : trParams('تم نسخ البرومبت، لكن تعذر فتح {p1}', {'p1': aiName}),
           ),
         ),
       );
@@ -1041,7 +1065,7 @@ class _InventoryItemDetailsScreenRefactoredState
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر تجهيز البرومبت: $e')));
+      ).showSnackBar(SnackBar(content: Text(trParams('تعذر تجهيز البرومبت: {p1}', {'p1': e}))));
     }
   }
 
@@ -1054,7 +1078,7 @@ class _InventoryItemDetailsScreenRefactoredState
     showDialog(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('تعديل بيانات الصنف'),
+        title:  Text(tr('تعديل بيانات الصنف')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1067,8 +1091,8 @@ class _InventoryItemDetailsScreenRefactoredState
                 );
               },
 
-              decoration: const InputDecoration(
-                labelText: 'اسم الصنف',
+              decoration:  InputDecoration(
+                labelText: tr('اسم الصنف'),
                 prefixIcon: Icon(Icons.attach_money),
               ),
             ),
@@ -1082,8 +1106,8 @@ class _InventoryItemDetailsScreenRefactoredState
                 );
               },
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'سعر الوحدة',
+              decoration:  InputDecoration(
+                labelText: tr('سعر الوحدة'),
                 prefixIcon: Icon(Icons.attach_money),
               ),
             ),
@@ -1092,7 +1116,7 @@ class _InventoryItemDetailsScreenRefactoredState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -1100,8 +1124,8 @@ class _InventoryItemDetailsScreenRefactoredState
               final newName = nameController.text.trim();
               if (newPrice < 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('السعر لا يمكن أن يكون سالبًا.'),
+                   SnackBar(
+                    content: Text(tr('السعر لا يمكن أن يكون سالبًا.')),
                   ),
                 );
                 return;
@@ -1116,18 +1140,18 @@ class _InventoryItemDetailsScreenRefactoredState
                 if (mounted) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم تحديث السعر بنجاح.')),
+                     SnackBar(content: Text(tr('تم تحديث السعر بنجاح.'))),
                   );
                 }
               } catch (e) {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('خطأ في تحديث السعر: $e')),
+                    SnackBar(content: Text(trParams('خطأ في تحديث السعر: {p1}', {'p1': e}))),
                   );
                 }
               }
             },
-            child: const Text('حفظ'),
+            child:  Text(tr('حفظ')),
           ),
         ],
       ),
@@ -1200,7 +1224,7 @@ Future<void> generateItemMovementPdf({
         _buildItemInfoSection(itemData),
         pw.SizedBox(height: 20),
         _rtlText(
-          "سجل حركات الصنف:",
+          tr('سجل حركات الصنف:'),
           fontSize: 16,
           isBold: true,
           color: PdfColors.blue900,
@@ -1254,12 +1278,12 @@ pw.Widget _buildHeader(String date) {
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [
         _rtlText(
-          "تقرير حركة صنف مخزني",
+          tr('تقرير حركة صنف مخزني'),
           fontSize: 22,
           isBold: true,
           color: PdfColors.blue900,
         ),
-        _rtlText("تاريخ التقرير: $date", fontSize: 12),
+        _rtlText(trParams('تاريخ التقرير: {p1}', {'p1': date}), fontSize: 12),
       ],
     ),
   );
@@ -1314,11 +1338,11 @@ pw.Widget _buildMovementsTable(List<Map<String, dynamic>> movements) {
     cellStyle: const pw.TextStyle(fontSize: 10),
     // الحل الجذري 2: إرسال النصوص كـ Widgets بدلاً من Strings داخل الجدول
     headers: [
-      _rtlText('ملاحظات', isBold: true),
-      _rtlText('المسؤول', isBold: true),
-      _rtlText('الكمية', isBold: true),
-      _rtlText('النوع', isBold: true),
-      _rtlText('التاريخ', isBold: true),
+      _rtlText(tr('ملاحظات'), isBold: true),
+      _rtlText(tr('المسؤول'), isBold: true),
+      _rtlText(tr('الكمية'), isBold: true),
+      _rtlText(tr('النوع'), isBold: true),
+      _rtlText(tr('التاريخ'), isBold: true),
     ],
     data: movements.map((m) {
       String dateStr = "---";
@@ -1327,8 +1351,8 @@ pw.Widget _buildMovementsTable(List<Map<String, dynamic>> movements) {
         dateStr = DateFormat('yyyy-MM-dd HH:mm').format(dt);
       }
       String typeStr = m['type'] == 'in'
-          ? 'دخول (+)'
-          : (m['type'] == 'out' ? 'خروج (-)' : m['type'].toString());
+          ? tr('دخول (+)')
+          : (m['type'] == 'out' ? tr('خروج (-)') : m['type'].toString());
       PdfColor typeColor = m['type'] == 'in'
           ? PdfColors.green700
           : PdfColors.red700;
@@ -1356,7 +1380,7 @@ pw.Widget _buildFooter(pw.Context context) {
     alignment: pw.Alignment.center,
     margin: const pw.EdgeInsets.only(top: 10),
     child: _rtlText(
-      "صفحة ${context.pageNumber} من ${context.pagesCount}",
+      trParams('صفحة {p1} من {p2}', {'p1': context.pageNumber, 'p2': context.pagesCount}),
       fontSize: 10,
       color: PdfColors.grey600,
     ),

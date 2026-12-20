@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:maintenance/Store/inventory_item_model.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class ProductCard extends StatelessWidget {
   final InventoryItemModel item;
@@ -77,9 +78,9 @@ class ProductCard extends StatelessWidget {
                             top: Radius.circular(12),
                           ),
                         ),
-                        child: const Center(
+                        child:  Center(
                           child: Text(
-                            'نفذت الكمية',
+                            tr('نفذت الكمية'),
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,

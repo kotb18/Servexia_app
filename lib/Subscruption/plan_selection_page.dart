@@ -11,6 +11,7 @@ import 'package:maintenance/Subscruption/plan_model.dart';
 import 'package:maintenance/Subscruption/plan_service.dart';
 import 'package:maintenance/services/billing_service.dart';
 import 'package:maintenance/services/regional_service.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class FirestoreDynamicPlansPage extends StatefulWidget {
   /// مرّر بلد المستخدم من ملفه الشخصي (ISO-3166 مثل EG أو SA).
@@ -141,8 +142,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
     return Scaffold(
       backgroundColor: _pageBackground,
       appBar: AppBar(
-        title: const Text(
-          'الباقات والاشتراكات',
+        title:  Text(
+          tr('الباقات والاشتراكات'),
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
         ),
         centerTitle: true,
@@ -151,7 +152,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
         foregroundColor: const Color(0xFF20253A),
         actions: [
           IconButton(
-            tooltip: 'استعادة المشتريات',
+            tooltip: tr('استعادة المشتريات'),
             onPressed: !kIsWeb && _billingService.isAvailable
                 ? _restorePurchases
                 : null,
@@ -219,7 +220,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
         const SizedBox(height: 20),
         const Center(child: CircularProgressIndicator()),
         const SizedBox(height: 12),
-        const Center(child: Text('جاري تحميل الباقات...')),
+         Center(child: Text(tr('جاري تحميل الباقات...'))),
         const SizedBox(height: 30),
         for (var i = 0; i < 2; i++)
           Container(
@@ -269,8 +270,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
             ),
           ),
           const SizedBox(height: 15),
-          const Text(
-            'اختر الخطة المناسبة لنشاطك',
+           Text(
+            tr('اختر الخطة المناسبة لنشاطك'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,
@@ -281,7 +282,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
           const SizedBox(height: 8),
 
           Text(
-            'طوّر إدارة أعمالك واستفد من الأدوات والحدود التي تناسبك.',
+            tr('طوّر إدارة أعمالك واستفد من الأدوات والحدود التي تناسبك.'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white.withOpacity(.88),
@@ -306,16 +307,16 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
         children: [
           Expanded(
             child: _periodButton(
-              title: 'شهري',
-              subtitle: 'دفع شهري',
+              title: tr('شهري'),
+              subtitle: tr('دفع شهري'),
               selected: !_yearlySelected,
               onTap: () => setState(() => _yearlySelected = false),
             ),
           ),
           Expanded(
             child: _periodButton(
-              title: 'سنوي',
-              subtitle: 'دفع سنوي',
+              title: tr('سنوي'),
+              subtitle: tr('دفع سنوي'),
               selected: _yearlySelected,
               onTap: () => setState(() => _yearlySelected = true),
             ),
@@ -376,9 +377,9 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
       children: [
         Row(
           children: [
-            const Expanded(
+             Expanded(
               child: Text(
-                'خطط الاشتراك',
+                tr('خطط الاشتراك'),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
@@ -415,8 +416,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'الاشتراك يُحتسب لمالك الحساب ومجموعاته التابعة له فقط، '
-                  'ولا يشمل المجموعات التي ينضم إليها بصفته عضوًا.',
+                  tr('الاشتراك يُحتسب لمالك الحساب ومجموعاته التابعة له فقط، ولا يشمل المجموعات التي ينضم إليها بصفته عضوًا.'),
                   // textDirection: TextDirection.rtl,
                   style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(height: 1.6, fontWeight: FontWeight.w500),
@@ -509,7 +509,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 5),
                         child: Text(
-                          _yearlySelected ? 'للسنة' : 'للشهر',
+                          _yearlySelected ? tr('للسنة') : tr('للشهر'),
                           style: const TextStyle(
                             color: Color(0xFF777D8D),
                             fontSize: 13,
@@ -534,10 +534,10 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                       Expanded(
                         child: Text(
                           kIsWeb
-                              ? 'سعر إقليمي من Google Play • عرض فقط على الويب'
+                              ? tr('سعر إقليمي من Google Play • عرض فقط على الويب')
                               : product == null
-                              ? 'السعر غير متاح حاليًا من Google Play'
-                              : 'السعر من Google Play • تجديد تلقائي',
+                              ? tr('السعر غير متاح حاليًا من Google Play')
+                              : tr('السعر من Google Play • تجديد تلقائي'),
                           style: TextStyle(
                             color: product == null && !kIsWeb
                                 ? Colors.orange.shade800
@@ -552,15 +552,15 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                     padding: EdgeInsets.symmetric(vertical: 17),
                     child: Divider(height: 1, color: Color(0xFFEEF0F4)),
                   ),
-                  _limitRow('المجموعات أو الفروع', plan.maxGroups),
-                  _limitRow('أصناف المخزون / مجموعة', plan.maxInventoryItems),
+                  _limitRow(tr('المجموعات أو الفروع'), plan.maxGroups),
+                  _limitRow(tr('أصناف المخزون / مجموعة'), plan.maxInventoryItems),
                   _limitRow(
-                    'الفواتير شهريًا / مجموعة',
+                    tr('الفواتير شهريًا / مجموعة'),
                     plan.maxInvoicesPerMonth,
                   ),
-                  _limitRow('الأصول / مجموعة', plan.maxAssets),
-                  _limitRow('منتجات المتجر / مجموعة', plan.maxProductsStore),
-                  _limitRow('الأعضاء / مجموعة', plan.maxMembers),
+                  _limitRow(tr('الأصول / مجموعة'), plan.maxAssets),
+                  _limitRow(tr('منتجات المتجر / مجموعة'), plan.maxProductsStore),
+                  _limitRow(tr('الأعضاء / مجموعة'), plan.maxMembers),
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
@@ -589,18 +589,18 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                       ),
                       child: Text(
                         _billingService.isPurchasePending && !kIsWeb
-                            ? 'جاري تنفيذ العملية...'
+                            ? tr('جاري تنفيذ العملية...')
                             : _isRenewalDueFor(productId)
                             ? kIsWeb
-                                  ? 'افتح التطبيق لتجديد الاشتراك'
-                                  : 'جدّد الاشتراك الآن'
+                                  ? tr('افتح التطبيق لتجديد الاشتراك')
+                                  : tr('جدّد الاشتراك الآن')
                             : _isSamePlanStillActive(productId)
-                            ? 'اشتراكك الحالي فعال'
+                            ? tr('اشتراكك الحالي فعال')
                             : kIsWeb
-                            ? 'تحميل التطبيق وإتمام الاشتراك'
+                            ? tr('تحميل التطبيق وإتمام الاشتراك')
                             : product == null
-                            ? 'السعر غير متاح'
-                            : 'اشترك في ${plan.name}',
+                            ? tr('السعر غير متاح')
+                            : trParams('اشترك في {p1}', {'p1': plan.name}),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
@@ -632,8 +632,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                     ),
                   ],
                 ),
-                child: const Text(
-                  'موصى بها',
+                child:  Text(
+                  tr('موصى بها'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 10,
@@ -674,7 +674,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
 
   Widget _limitRow(String label, int value) {
     final valueText = value < 0
-        ? 'غير محدود'
+        ? tr('غير محدود')
         : NumberFormat.decimalPattern('ar').format(value);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -717,7 +717,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
     }
 
     if (productId.isEmpty) {
-      return Text('السعر غير متاح', style: style);
+      return Text(tr('السعر غير متاح'), style: style);
     }
 
     // نخزن الطلب حسب المنتج والفترة لتجنب استدعائه مجددًا أثناء إعادة البناء.
@@ -748,13 +748,13 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Text(
-            'جاري تحميل السعر...',
+            tr('جاري تحميل السعر...'),
             style: style.copyWith(fontSize: 14),
           );
         }
 
         if (snapshot.hasError || !snapshot.hasData) {
-          return Text('السعر غير متاح', style: style.copyWith(fontSize: 16));
+          return Text(tr('السعر غير متاح'), style: style.copyWith(fontSize: 16));
         }
 
         return Text(
@@ -766,7 +766,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
   }
 
   String _formatPrice(ProductDetails? product) {
-    if (product == null) return 'غير متاح';
+    if (product == null) return tr('غير متاح');
     try {
       return NumberFormat.currency(
         locale: 'ar',
@@ -791,13 +791,13 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
         children: [
           Icon(Icons.inbox_rounded, color: Colors.grey.shade400, size: 42),
           const SizedBox(height: 10),
-          const Text(
-            'لا توجد باقات نشطة حاليًا',
+           Text(
+            tr('لا توجد باقات نشطة حاليًا'),
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
           ),
           const SizedBox(height: 6),
           Text(
-            'اسحب الشاشة للأسفل لإعادة المحاولة.',
+            tr('اسحب الشاشة للأسفل لإعادة المحاولة.'),
             style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
           ),
         ],
@@ -828,7 +828,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
               style: const TextStyle(color: Color(0xFF912018), fontSize: 12),
             ),
           ),
-          TextButton(onPressed: _refresh, child: const Text('إعادة المحاولة')),
+          TextButton(onPressed: _refresh, child:  Text(tr('إعادة المحاولة'))),
         ],
       ),
     );
@@ -841,8 +841,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
         children: [
           Text(
             kIsWeb
-                ? 'الأسعار على الويب إقليمية للعرض فقط. للاشتراك استخدم تطبيق Android.'
-                : 'تتم معالجة الاشتراك والدفع عبر Google Play. قد يتجدد الاشتراك تلقائيًا وفق شروط الباقة.',
+                ? tr('الأسعار على الويب إقليمية للعرض فقط. للاشتراك استخدم تطبيق Android.')
+                : tr('تتم معالجة الاشتراك والدفع عبر Google Play. قد يتجدد الاشتراك تلقائيًا وفق شروط الباقة.'),
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.grey.shade600,
@@ -856,7 +856,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
                 ? _restorePurchases
                 : null,
             icon: const Icon(Icons.restore_rounded, size: 17),
-            label: const Text('استعادة المشتريات'),
+            label:  Text(tr('استعادة المشتريات')),
           ),
         ],
       ),
@@ -947,8 +947,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر فتح صفحة التطبيق في Google Play.'),
+           SnackBar(
+            content: Text(tr('تعذر فتح صفحة التطبيق في Google Play.')),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -958,8 +958,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تعذر فتح صفحة التطبيق في Google Play.'),
+         SnackBar(
+          content: Text(tr('تعذر فتح صفحة التطبيق في Google Play.')),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -976,7 +976,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'بدأت عملية شراء باقة $planName. أكمل الخطوات في Google Play.',
+            trParams('بدأت عملية شراء باقة {p1}. أكمل الخطوات في Google Play.', {'p1': planName}),
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -984,8 +984,8 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تعذر بدء عملية الشراء. حاول مجددًا.'),
+         SnackBar(
+          content: Text(tr('تعذر بدء عملية الشراء. حاول مجددًا.')),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -999,7 +999,7 @@ class _FirestoreDynamicPlansPageState extends State<FirestoreDynamicPlansPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذرت استعادة المشتريات حاليًا.')),
+         SnackBar(content: Text(tr('تعذرت استعادة المشتريات حاليًا.'))),
       );
       debugPrint('Restore purchases error: $error');
     }

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:maintenance/privacy/face_privacy_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
@@ -16,6 +17,7 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:maintenance/imageControl/platform_image.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 String? groupId0;
 List<double> faceEmbeddingLive = [];
@@ -68,7 +70,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
   Future<void> _requestLocationPermission() async {
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
-      _showSnackBar('من فضلك فعّل خدمة الموقع GPS', isError: true);
+      _showSnackBar(tr('من فضلك فعّل خدمة الموقع GPS'), isError: true);
       await Geolocator.openLocationSettings();
       return;
     }
@@ -78,7 +80,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
         _showSnackBar(
-          'تم رفض إذن الموقع، لا يمكن تسجيل الحضور بدون الموقع',
+          tr('تم رفض إذن الموقع، لا يمكن تسجيل الحضور بدون الموقع'),
           isError: true,
         );
         return;
@@ -134,7 +136,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
         }).toList();
       });
     } catch (e) {
-      _showSnackBar('خطأ في تحميل الأعضاء: $e', isError: true);
+      _showSnackBar(trParams('خطأ في تحميل الأعضاء: {p1}', {'p1': e}), isError: true);
     } finally {
       setState(() => loading = false);
     }
@@ -290,9 +292,9 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
       setState(() {
         todaysAttendance[member['id']] = data;
       });
-      _showSnackBar('تم تسجيل الدخول بنجاح');
+      _showSnackBar(tr('تم تسجيل الدخول بنجاح'));
     } catch (e) {
-      _showSnackBar('حدث خطأ أثناء تسجيل الدخول: $e', isError: true);
+      _showSnackBar(trParams('حدث خطأ أثناء تسجيل الدخول: {p1}', {'p1': e}), isError: true);
     } finally {
       setState(() => loading = false);
     }
@@ -320,7 +322,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
       faceEmbeddingLive.clear();
     } else {
       print("✖ وجه غير مطابق");
-      _showSnackBar("✖ وجه غير مطابق");
+      _showSnackBar(tr('✖ وجه غير مطابق'));
       faceEmbeddingLive.clear();
       return;
     }
@@ -337,11 +339,11 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
 
       final doc = await docRef.get();
       if (!doc.exists) {
-        _showSnackBar('لم يتم تسجيل الدخول بعد', isError: true);
+        _showSnackBar(tr('لم يتم تسجيل الدخول بعد'), isError: true);
         return;
       }
       if (doc.data()!['checkOutTime'] != null) {
-        _showSnackBar('تم تسجيل الخروج بالفعل', isError: true);
+        _showSnackBar(tr('تم تسجيل الخروج بالفعل'), isError: true);
         return;
       }
 
@@ -389,9 +391,9 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
           'locationOut': addressOut,
         };
       });
-      _showSnackBar('تم تسجيل الخروج بنجاح. مدة العمل: $minutes دقيقة');
+      _showSnackBar(trParams('تم تسجيل الخروج بنجاح. مدة العمل: {p1} دقيقة', {'p1': minutes}));
     } catch (e) {
-      _showSnackBar('حدث خطأ أثناء تسجيل الخروج: $e', isError: true);
+      _showSnackBar(trParams('حدث خطأ أثناء تسجيل الخروج: {p1}', {'p1': e}), isError: true);
     } finally {
       setState(() => loading = false);
     }
@@ -406,8 +408,8 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        title: const Text(
-          'سجل الحضور اليومي',
+        title:  Text(
+          tr('سجل الحضور اليومي'),
           style: TextStyle(fontWeight: FontWeight.bold, fontFamily: 'Cairo'),
         ),
         centerTitle: true,
@@ -460,7 +462,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                                   },
 
                                   icon: Icon(Icons.picture_as_pdf),
-                                  label: const Text('تقرير PDF'),
+                                  label:  Text(tr('تقرير PDF')),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: Colors.blue.withValues(
                                       alpha: 0.1,
@@ -617,7 +619,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                                   ),
                                 ),
                                 Text(
-                                  member['job'] ?? 'موظف',
+                                  member['job'] ?? tr('موظف'),
                                   style: TextStyle(
                                     color: Colors.grey[600],
                                     fontSize: 13,
@@ -661,7 +663,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  'الدخول: ${attendanceData!['locationIn']}',
+                                  '${tr('الدخول:')} ${attendanceData!['locationIn']}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Colors.grey[700],
@@ -693,7 +695,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                                 const SizedBox(width: 4),
                                 Expanded(
                                   child: Text(
-                                    'الخروج: ${attendanceData['locationOut']}',
+                                    '${tr('الخروج:')} ${attendanceData['locationOut']}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey[700],
@@ -710,21 +712,21 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             _buildTimeInfo(
-                              'وقت الدخول',
+                              tr('وقت الدخول'),
                               checkInTimeStr,
                               Icons.login,
                               Colors.blue,
                             ),
                             if (checkedOut)
                               _buildTimeInfo(
-                                'وقت الخروج',
+                                tr('وقت الخروج'),
                                 checkOutTimeStr,
                                 Icons.logout,
                                 Colors.orange,
                               ),
                             if (attendanceData['workDuration'] != null)
                               _buildTimeInfo(
-                                'المدة',
+                                tr('المدة'),
                                 '${attendanceData['workDuration']}',
                                 Icons.timer,
                                 Colors.purple,
@@ -745,8 +747,8 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                             icon: Icon(checkedIn ? Icons.logout : Icons.login),
                             label: Text(
                               checkedIn
-                                  ? 'تسجيل الخروج الآن'
-                                  : 'تسجيل الدخول الآن',
+                                  ? tr('تسجيل الخروج الآن')
+                                  : tr('تسجيل الدخول الآن'),
                               style: const TextStyle(
                                 fontFamily: 'Cairo',
                                 fontWeight: FontWeight.bold,
@@ -876,19 +878,19 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
         barrierDismissible: false,
         builder: (context) {
           return AlertDialog(
-            title: const Text('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط'),
-            content: const Text(
-              'لتسجيل الحضور الرجاء تحميل التطبيق (للاندرويد).',
+            title:  Text(tr('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط')),
+            content:  Text(
+              tr('لتسجيل الحضور الرجاء تحميل التطبيق (للاندرويد).'),
             ),
             actions: [
               TextButton(
-                child: const Text('الغاء'),
+                child:  Text(tr('الغاء')),
                 onPressed: () async {
                   Navigator.pop(context);
                 },
               ),
               ElevatedButton(
-                child: const Text('تحميل'),
+                child:  Text(tr('تحميل')),
                 onPressed: () async {
                   Navigator.pop(context);
                   openGooglePlay();
@@ -906,20 +908,29 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
           barrierDismissible: false,
           builder: (context) {
             return AlertDialog(
-              title: const Text('بصمة الوجه ليست مسجله.'),
-              content: const Text('سجل بصمة الوجه الاْن.'),
+              title:  Text(tr('بصمة الوجه ليست مسجله.')),
+              content:  Text(tr('سجل بصمة الوجه الاْن.')),
               actions: [
                 TextButton(
-                  child: const Text('الغاء'),
+                  child:  Text(tr('الغاء')),
                   onPressed: () async {
                     Navigator.pop(context);
                   },
                 ),
                 ElevatedButton(
-                  child: const Text('تسجيل'),
+                  child:  Text(tr('تسجيل')),
                   onPressed: () async {
                     Navigator.pop(context);
                     FocusManager.instance.primaryFocus?.unfocus();
+                    // [إصلاح P2-10]: لا تسجيل لبيانات الوجه دون موافقة
+                    // صريحة موثقة على سياسة الخصوصية الظاهرة.
+                    final consented = await FacePrivacyService
+                        .showConsentDialogAndRecord(
+                            context, widget.groupId);
+                    if (!consented) {
+                      _showSnackBar(tr('لم تُسجل بصمة الوجه: يمكن تسجيل الحضور يدوياً لدى مشرف المجموعة.'));
+                      return;
+                    }
                     final FaceRegisterResult? result =
                         await Navigator.push<FaceRegisterResult>(
                           context,
@@ -933,7 +944,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                         faceEmbeddingLive = result.embedding;
                         _isFaceEmbeddingFound = true;
                         _image = result.image;
-                        _showSnackBar('تم تسجيل بصمة الوجه بنجاح.');
+                        _showSnackBar(tr('تم تسجيل بصمة الوجه بنجاح.'));
                       });
                       final prefs = await SharedPreferences.getInstance();
                       await prefs.setString(
@@ -984,6 +995,80 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                         'updatedAt': FieldValue.serverTimestamp(),
                       });
                       await batch.commit();
+                    }
+                  },
+                ),
+                // [إصلاح P2-10 — حق الحذف وسياسة ظاهرة لبيانات الوجه]
+                TextButton(
+                  child: Text(tr('سياسة خصوصية بصمة الوجه'),
+                      style: const TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    showDialog<void>(
+                      context: context,
+                      builder: (policyContext) => AlertDialog(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18)),
+                        title: Text(tr('سياسة بيانات الحضور وبصمة الوجه')),
+                        content: SizedBox(
+                          width: double.maxFinite,
+                          child: SingleChildScrollView(
+                            child: Text(FacePrivacyService.policyText,
+                                style: const TextStyle(
+                                    fontSize: 12.5, height: 1.6)),
+                          ),
+                        ),
+                        actions: [
+                          FilledButton(
+                            onPressed: () => Navigator.pop(policyContext),
+                            child: Text(tr('فهمت')),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                TextButton(
+                  child: Text(tr('حذف بصمة الوجه وكل بياناتها'),
+                      style: const TextStyle(
+                          fontSize: 12, color: Color(0xFFDC2626))),
+                  onPressed: () async {
+                    Navigator.pop(context); // إغلاق حوار التسجيل أولاً
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (d) => AlertDialog(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18)),
+                        title: Text(tr('حذف بصمة الوجه')),
+                        content: Text(tr(
+                            'سيُحذف نهائياً: البصمة من هذا الجهاز ومن قاعدة البيانات، وصورة الوجه، وسجل الموافقة. يمكنك التسجيل مجدداً في أي وقت. متابعة؟')),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(d, false),
+                              child: Text(tr('تراجع'))),
+                          FilledButton.icon(
+                            onPressed: () => Navigator.pop(d, true),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            label: Text(tr('حذف نهائي')),
+                            style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFFDC2626)),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                    try {
+                      await FacePrivacyService.deleteAllFaceData(
+                          widget.groupId, uid);
+                      if (!mounted) return;
+                      setState(() {
+                        _isFaceEmbeddingFound = false;
+                        faceEmbeddingLive.clear();
+                      });
+                      _showSnackBar(tr('تم حذف بصمة الوجه وكل بياناتها.'));
+                    } catch (e) {
+                      if (!mounted) return;
+                      _showSnackBar(trParams('تعذر الحذف: {p1}', {'p1': e}),
+                          isError: true);
                     }
                   },
                 ),
@@ -1104,7 +1189,7 @@ Future<void> generateDailyAttendancePdf(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          "تقرير الحضور والانصراف اليومي",
+                          tr('تقرير الحضور والانصراف اليومي'),
                           style: pw.TextStyle(
                             fontSize: 22,
                             fontWeight: pw.FontWeight.bold,
@@ -1113,7 +1198,7 @@ Future<void> generateDailyAttendancePdf(
                         ),
                         pw.SizedBox(height: 5),
                         pw.Text(
-                          "تاريخ التقرير: $reportDate",
+                          trParams('تاريخ التقرير: {p1}', {'p1': reportDate}),
                           style: pw.TextStyle(
                             fontSize: 15,
                             color: PdfColors.blueGrey900,
@@ -1147,10 +1232,10 @@ Future<void> generateDailyAttendancePdf(
                         color: PdfColors.blueGrey100,
                       ),
                       children: [
-                        _buildCell("المدة", isHeader: true),
-                        _buildCell("وقت الخروج", isHeader: true),
-                        _buildCell("وقت الدخول", isHeader: true),
-                        _buildCell("اسم الموظف", isHeader: true),
+                        _buildCell(tr('المدة'), isHeader: true),
+                        _buildCell(tr('وقت الخروج'), isHeader: true),
+                        _buildCell(tr('وقت الدخول'), isHeader: true),
+                        _buildCell(tr('اسم الموظف'), isHeader: true),
                       ],
                     ),
                     // صفوف البيانات
@@ -1178,7 +1263,7 @@ Future<void> generateDailyAttendancePdf(
           alignment: pw.Alignment.center,
           margin: const pw.EdgeInsets.only(top: 10),
           child: pw.Text(
-            "صفحة ${context.pageNumber} من ${context.pagesCount}",
+            trParams('صفحة {p1} من {p2}', {'p1': context.pageNumber, 'p2': context.pagesCount}),
             style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey600),
           ),
         ),

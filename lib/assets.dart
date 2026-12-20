@@ -6,6 +6,9 @@ import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, rootBundle;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import 'package:maintenance/accounts/accounting_service.dart';
+import 'package:maintenance/branchCopy/copy_to_branch_sheet.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -29,6 +32,9 @@ class _AssetsScreenState extends State<AssetsScreen>
   String? selectedAssetId;
   late AnimationController _animationController;
 
+  /// هل يمكن نسخ بيانات هذا الفرع إلى فروع أخرى؟ (مالك الفرع فقط)
+  bool _canCopyToBranch = false;
+
   /// ⬇️ الشهر المحدد للفلتر — null يعني عرض كل الأعمال
   DateTime? selectedMonth;
   Future<List<Map<String, dynamic>>>? _scopedWorksFuture;
@@ -40,6 +46,10 @@ class _AssetsScreenState extends State<AssetsScreen>
       duration: const Duration(milliseconds: 600),
       vsync: this,
     );
+    // هل المستخدم الحالي مالك هذا الفرع؟ (لتمكين النسخ إلى فروعه الأخرى)
+    BranchCopyService().isBranchOwner(widget.groupId).then((isOwner) {
+      if (mounted) setState(() => _canCopyToBranch = isOwner);
+    });
   }
 
   @override
@@ -87,8 +97,8 @@ class _AssetsScreenState extends State<AssetsScreen>
   /// 🔷 AppBar المحسّن
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      title: const Text(
-        'الأصول والمعدات',
+      title:  Text(
+        tr('الأصول والمعدات'),
         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 22),
       ),
       centerTitle: true,
@@ -96,8 +106,20 @@ class _AssetsScreenState extends State<AssetsScreen>
       backgroundColor: const Color(0xFF1E88E5),
       foregroundColor: Colors.white,
       actions: [
+        // زر نسخ كل الأصول إلى فرع آخر (لمالك الفرع)
+        if (_canCopyToBranch)
+          IconButton(
+            tooltip: tr('نسخ كل الأصول إلى فرع آخر'),
+            icon: const Icon(Icons.copy_all_rounded),
+            onPressed: () => CopyToBranchFlow.start(
+              context: context,
+              sourceGroupId: widget.groupId,
+              type: BranchCopyType.assets,
+              itemLabel: tr('كل الأصول والمعدات'),
+            ),
+          ),
         IconButton(
-          tooltip: 'عرض الأصول حسب الموقع',
+          tooltip: tr('عرض الأصول حسب الموقع'),
           icon: const Icon(Icons.view_agenda_outlined),
           onPressed: _showSitesSheet,
         ),
@@ -139,8 +161,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'اختر الموقع لعرض الأصول',
+                 Text(
+                  tr('اختر الموقع لعرض الأصول'),
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
@@ -154,7 +176,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                     if (snapshot.hasError) {
                       return _buildSheetMessage(
                         Icons.error_outline,
-                        'تعذر تحميل المواقع',
+                        tr('تعذر تحميل المواقع'),
                       );
                     }
                     if (snapshot.connectionState == ConnectionState.waiting) {
@@ -176,7 +198,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                     if (sites.isEmpty) {
                       return _buildSheetMessage(
                         Icons.location_off_outlined,
-                        'لا توجد مواقع مسجلة',
+                        tr('لا توجد مواقع مسجلة'),
                       );
                     }
 
@@ -297,8 +319,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: const Text(
-                    'اختر الاصل او الموقع لإظهار الأعمال والصيانات',
+                  child:  Text(
+                    tr('اختر الاصل او الموقع لإظهار الأعمال والصيانات'),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -324,7 +346,7 @@ class _AssetsScreenState extends State<AssetsScreen>
   Widget _buildSiteDropdown() {
     return _buildDropdownWrapper(
       icon: Icons.location_city,
-      label: 'الموقع',
+      label: tr('الموقع'),
       child: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('assets')
@@ -375,7 +397,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               fillColor: Colors.white,
             ),
             initialValue: safeSelectedSite,
-            hint: const Text('اختر الموقع'),
+            hint:  Text(tr('اختر الموقع')),
             items: sites
                 .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                 .toList(),
@@ -399,7 +421,7 @@ class _AssetsScreenState extends State<AssetsScreen>
   Widget _buildLocationDropdown() {
     return _buildDropdownWrapper(
       icon: Icons.place,
-      label: 'المكان',
+      label: tr('المكان'),
       child: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('assets')
@@ -450,7 +472,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               fillColor: Colors.white,
             ),
             initialValue: safeSelectedLocation,
-            hint: const Text('اختر المكان'),
+            hint:  Text(tr('اختر المكان')),
             items: locations
                 .map((l) => DropdownMenuItem(value: l, child: Text(l)))
                 .toList(),
@@ -473,7 +495,7 @@ class _AssetsScreenState extends State<AssetsScreen>
   Widget _buildAssetNameDropdown() {
     return _buildDropdownWrapper(
       icon: Icons.precision_manufacturing,
-      label: 'اسم المعدة',
+      label: tr('اسم المعدة'),
       child: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('assets')
@@ -526,7 +548,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               fillColor: Colors.white,
             ),
             initialValue: safeSelectedAssetName,
-            hint: const Text('اختر اسم المعدة'),
+            hint:  Text(tr('اختر اسم المعدة')),
             items: names
                 .map((n) => DropdownMenuItem(value: n, child: Text(n)))
                 .toList(),
@@ -548,7 +570,7 @@ class _AssetsScreenState extends State<AssetsScreen>
   Widget _buildAssetNumberDropdown() {
     return _buildDropdownWrapper(
       icon: Icons.numbers,
-      label: 'رقم المعدة',
+      label: tr('رقم المعدة'),
       child: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('assets')
@@ -599,12 +621,12 @@ class _AssetsScreenState extends State<AssetsScreen>
               fillColor: Colors.white,
             ),
             initialValue: safeSelectedAssetId,
-            hint: const Text('اختر رقم المعدة'),
+            hint:  Text(tr('اختر رقم المعدة')),
             items: snap.data!.docs
                 .map(
                   (doc) => DropdownMenuItem(
                     value: doc.id,
-                    child: Text(doc['number'] ?? 'بدون رقم'),
+                    child: Text(doc['number'] ?? tr('بدون رقم')),
                   ),
                 )
                 .toList(),
@@ -684,12 +706,12 @@ class _AssetsScreenState extends State<AssetsScreen>
                     child: const Icon(Icons.auto_awesome, color: Colors.teal),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'مساعد الذكاء الاصطناعي',
+                          tr('مساعد الذكاء الاصطناعي'),
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
@@ -697,7 +719,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'انسخ البرومبت أو اختر الأداة',
+                          tr('انسخ البرومبت أو اختر الأداة'),
                           style: TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ],
@@ -721,7 +743,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                     ),
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: const Row(
+                  child:  Row(
                     children: [
                       Icon(Icons.content_copy_rounded, color: Colors.teal),
                       SizedBox(width: 12),
@@ -730,11 +752,11 @@ class _AssetsScreenState extends State<AssetsScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'نسخ البرومبت فقط',
+                              tr('نسخ البرومبت فقط'),
                               style: TextStyle(fontWeight: FontWeight.w700),
                             ),
                             Text(
-                              'جاهز للصق في أي محادثة',
+                              tr('جاهز للصق في أي محادثة'),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Colors.grey,
@@ -752,7 +774,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'نسخ وفتح الأداة',
+                  tr('نسخ وفتح الأداة'),
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade600,
@@ -785,8 +807,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                     tool.name,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
-                    'نسخ البرومبت ثم فتح التطبيق أو الموقع',
+                  subtitle:  Text(
+                    tr('نسخ البرومبت ثم فتح التطبيق أو الموقع'),
                     style: TextStyle(fontSize: 11),
                   ),
                   trailing: const Icon(Icons.open_in_new_rounded, size: 19),
@@ -823,7 +845,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (raw != null && raw.isNotEmpty) return raw;
       if (fallback != null && fallback.trim().isNotEmpty)
         return fallback.trim();
-      return 'غير متوفر';
+      return tr('غير متوفر');
     }
 
     return '''أنت مهندس صيانة خبير. حلّل الأصل التالي وقدّم إجابة عملية ومنظمة:
@@ -842,7 +864,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (!mounted) return;
       if (asset == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اختر الأصل أولاً أو تعذر العثور عليه')),
+           SnackBar(content: Text(tr('اختر الأصل أولاً أو تعذر العثور عليه'))),
         );
         return;
       }
@@ -852,15 +874,15 @@ class _AssetsScreenState extends State<AssetsScreen>
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم نسخ البرومبت الاحترافي. الصقه في أداة AI'),
+         SnackBar(
+          content: Text(tr('تم نسخ البرومبت الاحترافي. الصقه في أداة AI')),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر تجهيز البرومبت: $e')));
+      ).showSnackBar(SnackBar(content: Text(trParams('تعذر تجهيز البرومبت: {p1}', {'p1': e}))));
     }
   }
 
@@ -870,7 +892,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (!mounted) return;
       if (asset == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('اختر الأصل أولاً أو تعذر العثور عليه')),
+           SnackBar(content: Text(tr('اختر الأصل أولاً أو تعذر العثور عليه'))),
         );
         return;
       }
@@ -909,8 +931,8 @@ class _AssetsScreenState extends State<AssetsScreen>
         SnackBar(
           content: Text(
             launched
-                ? 'تم نسخ البرومبت. الصقه في $aiName'
-                : 'تم نسخ البرومبت، لكن تعذر فتح $aiName. افتحه يدويًا والصق البرومبت.',
+                ? trParams('تم نسخ البرومبت. الصقه في {p1}', {'p1': aiName})
+                : trParams('تم نسخ البرومبت، لكن تعذر فتح {p1}. افتحه يدويًا والصق البرومبت.', {'p1': aiName}),
           ),
           duration: const Duration(seconds: 4),
         ),
@@ -918,7 +940,7 @@ class _AssetsScreenState extends State<AssetsScreen>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ أثناء تجهيز البرومبت: $e')),
+        SnackBar(content: Text(trParams('حدث خطأ أثناء تجهيز البرومبت: {p1}', {'p1': e}))),
       );
     }
   }
@@ -932,7 +954,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             Expanded(
               child: _buildActionButton(
                 icon: Icons.picture_as_pdf,
-                //   label: 'تقرير PDF',
+                //   label: tr('تقرير PDF'),
                 color: Colors.blueGrey,
                 onPressed: _generateAssetPdf,
               ),
@@ -941,7 +963,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             Expanded(
               child: _buildActionButton(
                 icon: Icons.edit,
-                // label: 'تعديل الأصل',
+                // label: tr('تعديل الأصل'),
                 color: const Color.fromARGB(255, 69, 47, 157),
                 onPressed: _editSelectedAsset,
               ),
@@ -955,10 +977,30 @@ class _AssetsScreenState extends State<AssetsScreen>
               ),
             ),
             const SizedBox(width: 12),
+            // زر نسخ الأصل إلى فرع آخر (لمالك الفرع)
+            if (_canCopyToBranch) ...[
+              Expanded(
+                child: _buildActionButton(
+                  icon: Icons.copy_outlined,
+                  color: const Color(0xFF1565C0),
+                  onPressed: () => CopyToBranchFlow.start(
+                    context: context,
+                    sourceGroupId: widget.groupId,
+                    type: BranchCopyType.assets,
+                    ids: [selectedAssetId!],
+                    itemLabel: trParams(
+                      'الأصل "{label}"',
+                      {'label': selectedAssetName},
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: _buildActionButton(
                 icon: Icons.delete_outline,
-                // label: 'حذف الأصل',
+                // label: tr('حذف الأصل'),
                 color: Colors.red,
                 onPressed: _showDeleteConfirmation,
               ),
@@ -1000,7 +1042,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       initialDate: selectedMonth ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      helpText: 'اختر شهر للفلترة',
+      helpText: tr('اختر شهر للفلترة'),
     );
     if (picked != null) {
       setState(() {
@@ -1036,9 +1078,9 @@ class _AssetsScreenState extends State<AssetsScreen>
             child: Text(
               selectedMonth == null
                   ? (scopeLabel == null
-                        ? 'عرض كل الأعمال'
-                        : 'عرض كل الأعمال — $scopeLabel')
-                  : '${scopeLabel == null ? '' : '$scopeLabel — '}شهر: ${DateFormat('MMMM - yyyy', 'ar').format(selectedMonth!)}',
+                        ? tr('عرض كل الأعمال')
+                        : trParams('عرض كل الأعمال — {p1}', {'p1': scopeLabel}))
+                  : '${scopeLabel == null ? '' : '$scopeLabel — '}${tr('شهر:')} ${DateFormat('MMMM - yyyy', 'ar').format(selectedMonth!)}',
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF1E88E5),
@@ -1048,13 +1090,13 @@ class _AssetsScreenState extends State<AssetsScreen>
           IconButton(
             onPressed: _pickMonth,
             icon: const Icon(Icons.edit_calendar, size: 20),
-            tooltip: 'اختر شهر',
+            tooltip: tr('اختر شهر'),
           ),
           if (selectedMonth != null)
             IconButton(
               onPressed: _clearMonthFilter,
               icon: const Icon(Icons.close, size: 20, color: Colors.red),
-              tooltip: 'عرض الكل',
+              tooltip: tr('عرض الكل'),
             ),
         ],
       ),
@@ -1107,8 +1149,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                     const SizedBox(height: 16),
                     Text(
                       selectedMonth == null
-                          ? 'لا توجد أعمال لهذا الأصل'
-                          : 'لا توجد أعمال في هذا الشهر',
+                          ? tr('لا توجد أعمال لهذا الأصل')
+                          : tr('لا توجد أعمال في هذا الشهر'),
                       style: TextStyle(
                         fontSize: 16,
                         color: Colors.grey.shade600,
@@ -1149,7 +1191,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                     : DateTime.now();
 
                 return _buildWorkCard(
-                  title: d['title'] ?? 'بدون عنوان',
+                  title: d['title'] ?? tr('بدون عنوان'),
                   description: d['description'] ?? '',
                   date: DateFormat('yyyy/MM/dd').format(date),
                   cost: (d['cost'] as num?)?.toDouble() ?? 0,
@@ -1167,8 +1209,8 @@ class _AssetsScreenState extends State<AssetsScreen>
   /// 📋 الأعمال على مستوى الموقع أو المكان — لا يتم الاستعلام إلا عند الطلب
   Widget _buildScopedWorks() {
     final scopeLabel = selectedLocation != null
-        ? 'المكان: $selectedLocation'
-        : 'الموقع: $selectedSite';
+        ? trParams('المكان: {p1}', {'p1': selectedLocation})
+        : trParams('الموقع: {p1}', {'p1': selectedSite});
 
     if (_scopedWorksFuture == null) {
       return Card(
@@ -1186,7 +1228,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               ),
               const SizedBox(height: 12),
               Text(
-                'جاهز للاستعلام عن $scopeLabel',
+                trParams('جاهز للاستعلام عن {p1}', {'p1': scopeLabel}),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 16,
@@ -1194,8 +1236,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'اضغط استعلام لتحميل الأعمال حسب النطاق والشهر المحدد.',
+               Text(
+                tr('اضغط استعلام لتحميل الأعمال حسب النطاق والشهر المحدد.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey),
               ),
@@ -1207,7 +1249,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                   });
                 },
                 icon: const Icon(Icons.search),
-                label: const Text('استعلام'),
+                label:  Text(tr('استعلام')),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF1E88E5),
                   foregroundColor: Colors.white,
@@ -1248,7 +1290,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                   child: OutlinedButton.icon(
                     onPressed: _generateScopedPdf,
                     icon: const Icon(Icons.picture_as_pdf),
-                    label: const Text('تقرير PDF'),
+                    label:  Text(tr('تقرير PDF')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1258,7 +1300,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                       _scopedWorksFuture = _loadScopedWorks();
                     }),
                     icon: const Icon(Icons.refresh),
-                    label: const Text('إعادة الاستعلام'),
+                    label:  Text(tr('إعادة الاستعلام')),
                   ),
                 ),
               ],
@@ -1277,8 +1319,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                     const SizedBox(height: 16),
                     Text(
                       selectedMonth == null
-                          ? 'لا توجد أعمال لهذا النطاق'
-                          : 'لا توجد أعمال في هذا الشهر',
+                          ? tr('لا توجد أعمال لهذا النطاق')
+                          : tr('لا توجد أعمال في هذا الشهر'),
                       style: TextStyle(
                         fontSize: 16,
                         color: Colors.grey.shade600,
@@ -1307,7 +1349,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                           .replaceAll(RegExp(r'(^ - | - $)'), '');
 
                   return _buildWorkCard(
-                    title: work['title'] ?? 'بدون عنوان',
+                    title: work['title'] ?? tr('بدون عنوان'),
                     description: work['description'] ?? '',
                     date: DateFormat('yyyy/MM/dd').format(date),
                     cost: (work['cost'] as num?)?.toDouble() ?? 0,
@@ -1326,7 +1368,7 @@ class _AssetsScreenState extends State<AssetsScreen>
   Widget _buildScopeError(String scopeLabel, String error) {
     return Column(
       children: [
-        Text('تعذر الاستعلام عن $scopeLabel'),
+        Text(trParams('تعذر الاستعلام عن {p1}', {'p1': scopeLabel})),
         const SizedBox(height: 8),
         Text(
           error,
@@ -1337,7 +1379,7 @@ class _AssetsScreenState extends State<AssetsScreen>
           onPressed: () => setState(() {
             _scopedWorksFuture = _loadScopedWorks();
           }),
-          child: const Text('إعادة المحاولة'),
+          child:  Text(tr('إعادة المحاولة')),
         ),
       ],
     );
@@ -1470,7 +1512,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                         if (assetLabel != null && assetLabel.isNotEmpty) ...[
                           const SizedBox(height: 3),
                           Text(
-                            'الأصل: $assetLabel',
+                            trParams('الأصل: {p1}', {'p1': assetLabel}),
                             style: TextStyle(
                               fontSize: 11,
                               color: Colors.blueGrey.shade600,
@@ -1509,7 +1551,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               if (description.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'الوصف: $description',
+                  trParams('الوصف: {p1}', {'p1': description}),
                   style: TextStyle(
                     fontSize: 13,
                     color: Colors.grey.shade700,
@@ -1579,8 +1621,8 @@ class _AssetsScreenState extends State<AssetsScreen>
               children: [
                 Text(
                   selectedMonth == null
-                      ? 'إجمالي التكلفة (كل الأعمال)'
-                      : 'إجمالي تكلفة الشهر',
+                      ? tr('إجمالي التكلفة (كل الأعمال)')
+                      : tr('إجمالي تكلفة الشهر'),
                   style: TextStyle(
                     fontSize: 13,
                     color: Colors.grey.shade700,
@@ -1625,7 +1667,7 @@ class _AssetsScreenState extends State<AssetsScreen>
           Icon(Icons.search_off, size: 80, color: Colors.grey.shade300),
           const SizedBox(height: 20),
           Text(
-            'اختر أصل لعرض الأعمال',
+            tr('اختر أصل لعرض الأعمال'),
             style: TextStyle(
               fontSize: 18,
               color: Colors.grey.shade600,
@@ -1634,7 +1676,7 @@ class _AssetsScreenState extends State<AssetsScreen>
           ),
           const SizedBox(height: 8),
           Text(
-            'قم بملء جميع الفلاتر لعرض سجل الأعمال',
+            tr('قم بملء جميع الفلاتر لعرض سجل الأعمال'),
             style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
           ),
         ],
@@ -1693,7 +1735,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر تحميل الأصل للتعديل: $e')));
+      ).showSnackBar(SnackBar(content: Text(trParams('تعذر تحميل الأصل للتعديل: {p1}', {'p1': e}))));
     }
   }
 
@@ -1719,7 +1761,7 @@ class _AssetsScreenState extends State<AssetsScreen>
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('تعديل الأصل'),
+              title:  Text(tr('تعديل الأصل')),
               content: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.of(context).size.height * 0.55,
@@ -1730,8 +1772,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                     children: [
                       TextField(
                         controller: nameController,
-                        decoration: const InputDecoration(
-                          labelText: 'اسم المعدة',
+                        decoration:  InputDecoration(
+                          labelText: tr('اسم المعدة'),
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -1741,8 +1783,8 @@ class _AssetsScreenState extends State<AssetsScreen>
                       // ⬇️ حقل الموديل الجديد
                       TextField(
                         controller: modelController,
-                        decoration: const InputDecoration(
-                          labelText: 'الموديل',
+                        decoration:  InputDecoration(
+                          labelText: tr('الموديل'),
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -1758,19 +1800,19 @@ class _AssetsScreenState extends State<AssetsScreen>
                             ].contains(selectedStatus)
                             ? selectedStatus
                             : 'active',
-                        decoration: const InputDecoration(
-                          labelText: 'الحالة',
+                        decoration:  InputDecoration(
+                          labelText: tr('الحالة'),
                           border: OutlineInputBorder(),
                         ),
-                        items: const [
-                          DropdownMenuItem(value: 'active', child: Text('نشط')),
+                        items:  [
+                          DropdownMenuItem(value: 'active', child: Text(tr('نشط'))),
                           DropdownMenuItem(
                             value: 'inactive',
-                            child: Text('غير نشط'),
+                            child: Text(tr('غير نشط')),
                           ),
                           DropdownMenuItem(
                             value: 'maintenance',
-                            child: Text('تحت الصيانة'),
+                            child: Text(tr('تحت الصيانة')),
                           ),
                         ],
                         onChanged: isSaving
@@ -1790,7 +1832,7 @@ class _AssetsScreenState extends State<AssetsScreen>
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
+                  child:  Text(tr('إلغاء')),
                 ),
 
                 ElevatedButton(
@@ -1801,8 +1843,8 @@ class _AssetsScreenState extends State<AssetsScreen>
 
                     if (name.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('من فضلك أدخل اسم المعدة'),
+                         SnackBar(
+                          content: Text(tr('من فضلك أدخل اسم المعدة')),
                         ),
                       );
                       return;
@@ -1830,12 +1872,12 @@ class _AssetsScreenState extends State<AssetsScreen>
                       });
                       Navigator.of(context).pop();
                       ScaffoldMessenger.of(this.context).showSnackBar(
-                        const SnackBar(content: Text('تم تعديل الأصل بنجاح')),
+                         SnackBar(content: Text(tr('تم تعديل الأصل بنجاح'))),
                       );
                     } catch (e) {
                       if (!mounted) return;
                       ScaffoldMessenger.of(this.context).showSnackBar(
-                        SnackBar(content: Text('حدث خطأ أثناء التعديل: $e')),
+                        SnackBar(content: Text(trParams('حدث خطأ أثناء التعديل: {p1}', {'p1': e}))),
                       );
                     }
                   },
@@ -1845,7 +1887,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Text('حفظ'),
+                      :  Text(tr('حفظ')),
                 ),
               ],
             );
@@ -1866,24 +1908,24 @@ class _AssetsScreenState extends State<AssetsScreen>
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'تأكيد الحذف',
+        title:  Text(
+          tr('تأكيد الحذف'),
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        content: const Text(
-          'هل أنت متأكد من حذف هذا الأصل نهائياً؟\nسيتم حذف جميع الأعمال المرتبطة به أيضاً.',
+        content:  Text(
+          tr('هل أنت متأكد من حذف هذا الأصل نهائياً؟\nسيتم حذف جميع الأعمال المرتبطة به أيضاً.'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child:  Text(tr('إلغاء')),
           ),
           TextButton(
             onPressed: () async {
               Navigator.pop(context);
               await _deleteAsset();
             },
-            child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            child:  Text(tr('حذف'), style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -1910,7 +1952,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('تم حذف الأصل بنجاح'),
+            content:  Text(tr('تم حذف الأصل بنجاح')),
             backgroundColor: Colors.green.shade600,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.all(16),
@@ -1924,7 +1966,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ في الحذف: $e'),
+            content: Text(trParams('خطأ في الحذف: {p1}', {'p1': e})),
             backgroundColor: Colors.red.shade600,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.all(16),
@@ -1954,13 +1996,13 @@ class _AssetsScreenState extends State<AssetsScreen>
       const PdfColor accentColor = PdfColor.fromInt(0xFFE3F2FD);
       const PdfColor successColor = PdfColor.fromInt(0xFF4CAF50);
       final scopeTitle = selectedLocation != null
-          ? 'تقرير أعمال المكان'
-          : 'تقرير أعمال الموقع';
+          ? tr('تقرير أعمال المكان')
+          : tr('تقرير أعمال الموقع');
       final scopeValue = selectedLocation != null
           ? '$selectedLocation'
           : '$selectedSite';
       final period = selectedMonth == null
-          ? 'كل الأعمال'
+          ? tr('كل الأعمال')
           : DateFormat('MMMM - yyyy', 'ar').format(selectedMonth!);
       final pdf = pw.Document();
       double total = 0;
@@ -1977,11 +2019,11 @@ class _AssetsScreenState extends State<AssetsScreen>
             '${work['assetName'] ?? ''} - ${work['assetNumber'] ?? ''}'
                 .replaceAll(RegExp(r'(^ - | - $)'), '');
         rows.add([
-          work['note'] ?? 'لا توجد',
+          work['note'] ?? tr('لا توجد'),
           DateFormat('yyyy/MM/dd').format(date),
           cost.toStringAsFixed(2),
           asset,
-          work['title'] ?? 'بدون عنوان',
+          work['title'] ?? tr('بدون عنوان'),
         ]);
       }
 
@@ -2021,17 +2063,17 @@ class _AssetsScreenState extends State<AssetsScreen>
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    'النطاق: $scopeValue',
+                    trParams('النطاق: {p1}', {'p1': scopeValue}),
                     style: pw.TextStyle(font: arabicFont, fontSize: 11),
                   ),
                   pw.SizedBox(height: 6),
                   pw.Text(
-                    'الفترة: $period',
+                    trParams('الفترة: {p1}', {'p1': period}),
                     style: pw.TextStyle(font: arabicFont, fontSize: 11),
                   ),
                   pw.SizedBox(height: 6),
                   pw.Text(
-                    'تاريخ التقرير: ${DateFormat('yyyy/MM/dd').format(DateTime.now())}',
+                    '${tr('تاريخ التقرير:')} ${DateFormat('yyyy/MM/dd').format(DateTime.now())}',
                     style: pw.TextStyle(font: arabicFont, fontSize: 11),
                   ),
                 ],
@@ -2039,7 +2081,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             ),
             pw.SizedBox(height: 20),
             pw.Text(
-              'سجل الأعمال والصيانة',
+              tr('سجل الأعمال والصيانة'),
               style: pw.TextStyle(
                 font: arabicFont,
                 fontSize: 14,
@@ -2051,13 +2093,13 @@ class _AssetsScreenState extends State<AssetsScreen>
             if (rows.isEmpty)
               pw.Center(
                 child: pw.Text(
-                  'لا توجد أعمال في هذه الفترة',
+                  tr('لا توجد أعمال في هذه الفترة'),
                   style: pw.TextStyle(font: arabicFont, fontSize: 12),
                 ),
               )
             else
               pw.Table.fromTextArray(
-                headers: ['ملاحظات', 'التاريخ', 'التكلفة', 'الأصل', 'العنوان'],
+                headers: [tr('ملاحظات'), tr('التاريخ'), tr('التكلفة'), tr('الأصل'), tr('العنوان')],
                 data: rows,
                 border: pw.TableBorder.all(color: PdfColors.grey300),
                 headerStyle: pw.TextStyle(
@@ -2083,7 +2125,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                 border: pw.Border.all(color: successColor, width: 2),
               ),
               child: pw.Text(
-                'إجمالي التكلفة: ${total.toStringAsFixed(2)}',
+                trParams('إجمالي التكلفة: {p1}', {'p1': total.toStringAsFixed(2)}),
                 style: pw.TextStyle(
                   font: arabicFont,
                   fontSize: 16,
@@ -2106,7 +2148,7 @@ class _AssetsScreenState extends State<AssetsScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في إنشاء تقرير النطاق: $e')),
+          SnackBar(content: Text(trParams('خطأ في إنشاء تقرير النطاق: {p1}', {'p1': e}))),
         );
       }
     }
@@ -2195,11 +2237,11 @@ class _AssetsScreenState extends State<AssetsScreen>
         total += cost;
 
         worksData.add([
-          d['note'] ?? 'لا توجد',
+          d['note'] ?? tr('لا توجد'),
           DateFormat('yyyy/MM/dd').format(date),
           '$cost',
-          d['description'] ?? 'لا يوجد',
-          d['title'] ?? 'بدون عنوان',
+          d['description'] ?? tr('لا يوجد'),
+          d['title'] ?? tr('بدون عنوان'),
         ]);
       }
 
@@ -2214,7 +2256,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             alignment: pw.Alignment.center,
             margin: const pw.EdgeInsets.only(top: 10),
             child: pw.Text(
-              'صفحة ${context.pageNumber} من ${context.pagesCount}',
+              trParams('صفحة {p1} من {p2}', {'p1': context.pageNumber, 'p2': context.pagesCount}),
               style: pw.TextStyle(
                 font: arabicFont,
                 fontSize: 10,
@@ -2234,7 +2276,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    'تقرير تفصيلي للأصل',
+                    tr('تقرير تفصيلي للأصل'),
                     style: headerTextStyle.copyWith(color: PdfColors.white),
                   ),
                   pw.Text(
@@ -2251,7 +2293,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             pw.SizedBox(height: 20),
 
             // بيانات الأصل
-            pw.Text('معلومات الأصل', style: subHeaderTextStyle),
+            pw.Text(tr('معلومات الأصل'), style: subHeaderTextStyle),
             pw.SizedBox(height: 10),
             pw.Container(
               padding: const pw.EdgeInsets.all(12),
@@ -2267,12 +2309,12 @@ class _AssetsScreenState extends State<AssetsScreen>
                     mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
                     children: [
                       pw.Text(
-                        'الموقع: ${asset['site'] ?? ''}',
+                        '${tr('الموقع:')} ${asset['site'] ?? ''}',
                         style: boldTextStyle,
                       ),
                       //  pw.SizedBox(width: 80),
                       pw.Text(
-                        'المكان: ${asset['location'] ?? ''}',
+                        '${tr('المكان:')} ${asset['location'] ?? ''}',
                         style: boldTextStyle,
                       ),
                     ],
@@ -2282,12 +2324,12 @@ class _AssetsScreenState extends State<AssetsScreen>
                     mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
                     children: [
                       pw.Text(
-                        'اسم المعدة: ${asset['name'] ?? ''}',
+                        '${tr('اسم المعدة:')} ${asset['name'] ?? ''}',
                         style: boldTextStyle,
                       ),
                       //  pw.SizedBox(width: 80),
                       pw.Text(
-                        'رقم المعدة: ${asset['number'] ?? ''}',
+                        '${tr('رقم المعدة:')} ${asset['number'] ?? ''}',
                         style: boldTextStyle,
                       ),
                     ],
@@ -2297,15 +2339,15 @@ class _AssetsScreenState extends State<AssetsScreen>
                     mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
                     children: [
                       pw.Text(
-                        'الحالة: ${asset['status'] == 'active'
-                            ? 'نشط'
+                        '${tr('الحالة:')} ${asset['status'] == 'active'
+                            ? tr('نشط')
                             : asset['status'] == 'inactive'
-                            ? 'غير نشط'
-                            : 'تحت الصيانة'}',
+                            ? tr('غير نشط')
+                            : tr('تحت الصيانة')}',
                         style: boldTextStyle,
                       ),
                       //  pw.SizedBox(width: 80),
-                      pw.Text('الفترة: $reportPeriod', style: boldTextStyle),
+                      pw.Text(trParams('الفترة: {p1}', {'p1': reportPeriod}), style: boldTextStyle),
                     ],
                   ),
                 ],
@@ -2314,18 +2356,18 @@ class _AssetsScreenState extends State<AssetsScreen>
             pw.SizedBox(height: 20),
 
             // جدول الأعمال
-            pw.Text('سجل الأعمال والصيانة', style: subHeaderTextStyle),
+            pw.Text(tr('سجل الأعمال والصيانة'), style: subHeaderTextStyle),
             pw.SizedBox(height: 10),
             if (worksData.isEmpty)
               pw.Center(
                 child: pw.Text(
-                  'لا توجد أعمال في هذه الفترة',
+                  tr('لا توجد أعمال في هذه الفترة'),
                   style: pw.TextStyle(font: arabicFont, fontSize: 12),
                 ),
               )
             else
               pw.Table.fromTextArray(
-                headers: ['ملاحظات', 'التاريخ', 'التكلفة', 'الوصف', 'العنوان'],
+                headers: [tr('ملاحظات'), tr('التاريخ'), tr('التكلفة'), tr('الوصف'), tr('العنوان')],
                 data: worksData,
                 border: pw.TableBorder.all(color: PdfColors.grey300),
                 headerStyle: pw.TextStyle(
@@ -2360,7 +2402,7 @@ class _AssetsScreenState extends State<AssetsScreen>
                 border: pw.Border.all(color: successColor, width: 2),
               ),
               child: pw.Text(
-                'إجمالي التكلفة: ${total.toStringAsFixed(2)} ',
+                trParams(tr('إجمالي التكلفة: {p1} '), {'p1': total.toStringAsFixed(2)}),
                 style: totalTextStyle,
               ),
             ),
@@ -2377,7 +2419,7 @@ class _AssetsScreenState extends State<AssetsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ في إنشاء التقرير: $e'),
+            content: Text(trParams('خطأ في إنشاء التقرير: {p1}', {'p1': e})),
             backgroundColor: Colors.red.shade600,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.all(16),
@@ -2403,6 +2445,8 @@ Future<void> deleteAllWorks(String groupId, String assetId) async {
   final snapshot = await worksRef.get();
 
   for (final doc in snapshot.docs) {
+    // حذف قيد الصيانة المحاسبي المرتبط بالعمل قبل حذف العمل نفسه
+    await AccountingService.deleteMaintenanceEntry(groupId, doc.id);
     await doc.reference.delete();
   }
 }
@@ -2437,11 +2481,11 @@ class ViewAssets extends StatelessWidget {
     if (key == 'status') {
       switch (value.toString()) {
         case 'active':
-          return 'نشط';
+          return tr('نشط');
         case 'inactive':
-          return 'غير نشط';
+          return tr('غير نشط');
         case 'maintenance':
-          return 'تحت الصيانة';
+          return tr('تحت الصيانة');
         default:
           return fallback;
       }
@@ -2522,7 +2566,7 @@ class ViewAssets extends StatelessWidget {
       if (docs.isEmpty) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('لا توجد أصول لإنشاء ملف PDF')),
+             SnackBar(content: Text(tr('لا توجد أصول لإنشاء ملف PDF'))),
           );
         }
         return;
@@ -2543,8 +2587,8 @@ class ViewAssets extends StatelessWidget {
           _text(data, 'status'),
           _text(data, 'model'),
           _text(data, 'location'),
-          _text(data, 'number', fallback: 'بدون رقم'),
-          _text(data, 'name', fallback: 'بدون اسم'),
+          _text(data, 'number', fallback: tr('بدون رقم')),
+          _text(data, 'name', fallback: tr('بدون اسم')),
         ];
       }).toList();
 
@@ -2554,17 +2598,17 @@ class ViewAssets extends StatelessWidget {
           textDirection: pw.TextDirection.rtl,
           theme: pw.ThemeData.withFont(base: arabicRegular, bold: arabicBold),
           build: (_) => [
-            pw.Header(level: 0, child: pw.Text('تقرير أصول الموقع: $siteName')),
+            pw.Header(level: 0, child: pw.Text(trParams('تقرير أصول الموقع: {p1}', {'p1': siteName}))),
             pw.SizedBox(height: 12),
-            pw.Text('عدد الأصول: ${docs.length}'),
+            pw.Text(trParams('عدد الأصول: {p1}', {'p1': docs.length})),
             pw.SizedBox(height: 16),
             pw.Table.fromTextArray(
-              headers: const [
-                'الحالة',
-                'الموديل',
-                'المكان',
-                'الرقم',
-                'اسم الأصل',
+              headers:  [
+                tr('الحالة'),
+                tr('الموديل'),
+                tr('المكان'),
+                tr('الرقم'),
+                tr('اسم الأصل'),
               ],
               data: rows,
               headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
@@ -2592,7 +2636,7 @@ class ViewAssets extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تعذر إنشاء ملف PDF: $error'),
+            content: Text(trParams('تعذر إنشاء ملف PDF: {p1}', {'p1': error})),
             backgroundColor: Colors.red.shade700,
           ),
         );
@@ -2638,12 +2682,12 @@ class ViewAssets extends StatelessWidget {
                   setLocalState(() => searchText = value);
                 },
                 decoration: InputDecoration(
-                  hintText: 'ابحث باسم الأصل أو الرقم أو المكان...',
+                  hintText: tr('ابحث باسم الأصل أو الرقم أو المكان...'),
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: searchText.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'مسح البحث',
+                          tooltip: tr('مسح البحث'),
                           icon: const Icon(Icons.clear),
                           onPressed: () {
                             searchController.clear();
@@ -2677,12 +2721,12 @@ class ViewAssets extends StatelessWidget {
                   if (snapshot.hasError) {
                     return _MessageState(
                       icon: Icons.error_outline,
-                      title: 'تعذر تحميل الأصول',
+                      title: tr('تعذر تحميل الأصول'),
                       subtitle: snapshot.error.toString(),
                       action: ElevatedButton.icon(
                         onPressed: () => (context as Element).markNeedsBuild(),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة المحاولة'),
+                        label:  Text(tr('إعادة المحاولة')),
                       ),
                     );
                   }
@@ -2704,11 +2748,11 @@ class ViewAssets extends StatelessWidget {
                           ? Icons.inventory_2_outlined
                           : Icons.search_off,
                       title: searchText.trim().isEmpty
-                          ? 'لا توجد أصول'
-                          : 'لا توجد نتائج مطابقة',
+                          ? tr('لا توجد أصول')
+                          : tr('لا توجد نتائج مطابقة'),
                       subtitle: searchText.trim().isEmpty
-                          ? 'لا توجد أصول مسجلة في موقع $siteName'
-                          : 'جرّب البحث باسم أو رقم أصل آخر',
+                          ? trParams('لا توجد أصول مسجلة في موقع {p1}', {'p1': siteName})
+                          : tr('جرّب البحث باسم أو رقم أصل آخر'),
                     );
                   }
 
@@ -2734,18 +2778,18 @@ class ViewAssets extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('أصول $siteName'),
+        title: Text(trParams('أصول {p1}', {'p1': siteName})),
         centerTitle: true,
         backgroundColor: const Color(0xFF1E88E5),
         foregroundColor: Colors.white,
         leading: IconButton(
-          tooltip: 'رجوع',
+          tooltip: tr('رجوع'),
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
         actions: [
           IconButton(
-            tooltip: 'تحديث',
+            tooltip: tr('تحديث'),
             icon: const Icon(Icons.refresh),
             onPressed: () => (context as Element).markNeedsBuild(),
           ),
@@ -2765,7 +2809,7 @@ class ViewAssets extends StatelessWidget {
                   backgroundColor: const Color(0xFF1E88E5),
                   foregroundColor: Colors.white,
                   icon: const Icon(Icons.picture_as_pdf),
-                  label: const Text('معاينة PDF'),
+                  label:  Text(tr('معاينة PDF')),
                 ),
               ),
               const SizedBox(width: 12),
@@ -2776,7 +2820,7 @@ class ViewAssets extends StatelessWidget {
                   backgroundColor: Colors.green.shade700,
                   foregroundColor: Colors.white,
                   icon: const Icon(Icons.share),
-                  label: const Text('مشاركة PDF'),
+                  label:  Text(tr('مشاركة PDF')),
                 ),
               ),
             ],
@@ -2801,8 +2845,8 @@ class _AssetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = _value('name', fallback: 'أصل بدون اسم');
-    final number = _value('number', fallback: 'بدون رقم');
+    final name = _value('name', fallback: tr('أصل بدون اسم'));
+    final number = _value('number', fallback: tr('بدون رقم'));
     final location = _value('location');
     //  final type = _value('type');
     final status = _value('status');
@@ -2857,7 +2901,7 @@ class _AssetCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'رقم الأصل: $number',
+                          trParams('رقم الأصل: {p1}', {'p1': number}),
                           style: TextStyle(color: Colors.grey.shade700),
                         ),
                       ],
@@ -2866,42 +2910,42 @@ class _AssetCard extends StatelessWidget {
                   if (data['status'] != null)
                     _StatusChip(
                       status: status == 'active'
-                          ? 'نشط'
+                          ? tr('نشط')
                           : status == 'inactive'
-                          ? 'غير نشط'
-                          : 'تحت الصيانة',
+                          ? tr('غير نشط')
+                          : tr('تحت الصيانة'),
                     ),
                 ],
               ),
               const Divider(height: 24),
               _InfoRow(
                 icon: Icons.place_outlined,
-                label: 'المكان',
+                label: tr('المكان'),
                 value: location,
               ),
               /*  _InfoRow(
                 icon: Icons.category_outlined,
-                label: 'النوع',
+                label: tr('النوع'),
                 value: type,
               ),
                 _InfoRow(
                 icon: Icons.confirmation_number_outlined,
-                label: 'الرقم التسلسلي',
+                label: tr('الرقم التسلسلي'),
                 value: serialNumber,
               ), */
               _InfoRow(
                 icon: Icons.settings_outlined,
-                label: 'الموديل',
+                label: tr('الموديل'),
                 value: model,
               ),
               _InfoRow(
                 icon: Icons.business_outlined,
-                label: 'الشركة المصنعة',
+                label: tr('الشركة المصنعة'),
                 value: manufacturer,
               ),
               const SizedBox(height: 8),
               Text(
-                'معرّف المستند: $documentId',
+                trParams('معرّف المستند: {p1}', {'p1': documentId}),
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
               ),
             ],

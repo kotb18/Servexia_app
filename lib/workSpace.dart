@@ -7,7 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:maintenance/homePage.dart';
+import 'package:maintenance/advanced.dart';
+import 'package:maintenance/accounts/accounts_dashboard_page.dart';
+import 'package:maintenance/accounts/accounting_home_screen.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maintenance/l10n/language_selector.dart';
 
 Future<String?> aa = FirebaseMessaging.instance.getToken();
 String? creatorId;
@@ -65,6 +70,11 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
     'إنهاء المهام': false,
     'طلبات الانضمام': false,
     'الحضور والانصراف': false,
+    // [إصلاح خطة 9 — فصل الصلاحيات المحاسبية]
+    'التقارير المالية': false, // مشاهدة التقارير فقط
+    'إدخال القيود المحاسبية': false, // قيود وسندات وشيكات ومتكررة
+    'التسويات المحاسبية': false, // تسوية الصندوق والبنك
+    'الإقفال والاستعادة': false, // إقفال الفترات وعكسها واستعادة النسخ
   };
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
   _permissionsSubscription;
@@ -186,13 +196,13 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
         setState(() {
           _loading = false;
         });
-        _showErrorSnackbar('لم يتم العثور على بيانات المساحة');
+        _showErrorSnackbar(tr('لم يتم العثور على بيانات المساحة'));
       }
     } catch (e) {
       debugPrint('Load workspace error: $e');
       if (!mounted) return;
       setState(() => _loading = false);
-      _showErrorSnackbar('حدث خطأ في تحميل البيانات');
+      _showErrorSnackbar(tr('حدث خطأ في تحميل البيانات'));
     }
   }
 
@@ -229,7 +239,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
               ),
               const SizedBox(height: 16),
               Text(
-                'لم يتم العثور على بيانات المجموعة',
+                tr('لم يتم العثور على بيانات المجموعة'),
                 style: TextStyle(
                   fontSize: 16,
                   color: Colors.grey.shade700,
@@ -240,7 +250,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
               ElevatedButton.icon(
                 onPressed: _loadWorkspace,
                 icon: const Icon(Icons.refresh),
-                label: const Text('إعادة محاولة'),
+                label:  Text(tr('إعادة محاولة')),
               ),
             ],
           ),
@@ -358,7 +368,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  data['name'] ?? 'مساحة العمل',
+                  data['name'] ?? tr('مساحة العمل'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -369,7 +379,12 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 ),
               ),
               IconButton(
-                tooltip: 'إعدادات العرض',
+                tooltip: tr('اللغة / Language'),
+                onPressed: () => showLanguageSelector(context),
+                icon: const Icon(Icons.language_rounded, color: Colors.white),
+              ),
+              IconButton(
+                tooltip: tr('إعدادات العرض'),
                 onPressed: _showDisplaySettings,
                 icon: const Icon(Icons.tune_rounded, color: Colors.white),
               ),
@@ -386,7 +401,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 );
               },
               child: Text(
-                'لتعديل اسم المجموعة اضغط هنا.',
+                tr('لتعديل اسم المجموعة اضغط هنا.'),
                 style: TextStyle(
                   color: const Color.fromARGB(255, 187, 210, 222),
                   decoration: TextDecoration.underline,
@@ -402,7 +417,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  data['area'] ?? 'غير محدد',
+                  data['area'] ?? tr('غير محدد'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white70, fontSize: 14),
@@ -431,8 +446,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                       ),
                     ),
                     const SizedBox(width: 6),
-                    const Text(
-                      'نشطة',
+                     Text(
+                      tr('نشطة'),
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -462,8 +477,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text(
-                'تغيير اسم المجموعة',
+              title:  Text(
+                tr('تغيير اسم المجموعة'),
                 textAlign: TextAlign.center,
               ),
               content: TextField(
@@ -471,8 +486,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 autofocus: true,
                 textAlign: TextAlign.right,
                 decoration: InputDecoration(
-                  labelText: 'اسم المجموعة',
-                  hintText: 'اكتب اسم المجموعة',
+                  labelText: tr('اسم المجموعة'),
+                  hintText: tr('اكتب اسم المجموعة'),
                   prefixIcon: const Icon(Icons.groups_outlined),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -492,7 +507,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                       : () {
                           Navigator.pop(dialogContext);
                         },
-                  child: const Text('إلغاء'),
+                  child:  Text(tr('إلغاء')),
                 ),
 
                 ElevatedButton.icon(
@@ -501,8 +516,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                       : () async {
                           if (name.text.trim().isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('من فضلك أدخل اسم المجموعة'),
+                               SnackBar(
+                                content: Text(tr('من فضلك أدخل اسم المجموعة')),
                               ),
                             );
                             return;
@@ -531,7 +546,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
 
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('حدث خطأ أثناء الحفظ: $e'),
+                                content: Text(trParams('حدث خطأ أثناء الحفظ: {p1}', {'p1': e})),
                               ),
                             );
                           }
@@ -543,7 +558,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.save_outlined),
-                  label: Text(isLoading ? 'جاري الحفظ...' : 'حفظ'),
+                  label: Text(isLoading ? tr('جاري الحفظ...') : tr('حفظ')),
                 ),
               ],
             );
@@ -567,7 +582,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   permissions['الفواتير والمشتريات'] == true ||
                   permissions['العملاء والموردين'] == true ||
                   permissions['المتجر الإليكتروني'] == true)
-                _buildSectionHeader('إدارة المخازن والمبيعات'),
+                _buildSectionHeader(tr('إدارة المخازن والمبيعات')),
               _buildDashboardCards(
                 maxCrossAxisExtent: 220,
                 children: [
@@ -575,7 +590,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['المخازن'] == true)
                     _buildDashboardCard(
                       icon: Icons.warehouse,
-                      title: 'المخازن',
+                      title: tr('المخازن'),
                       color: const Color.fromARGB(255, 14, 9, 141),
                       onTap: () => _goTo(
                         '/store/${Uri.encodeComponent(widget.workspaceId)}?country=${Uri.encodeComponent(widget.country)}',
@@ -584,7 +599,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['إضافة صنف مخزني'] == true)
                     _buildDashboardCard(
                       icon: Icons.warehouse_outlined,
-                      title: 'إضافة صنف مخزني',
+                      title: tr('إضافة صنف مخزني'),
                       color: const Color.fromARGB(255, 9, 72, 233),
                       onTap: () => _goTo(
                         '/add-inventory/${widget.workspaceId}?isFromWarehouseScreen=true',
@@ -593,7 +608,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['الفواتير والمشتريات'] == true)
                     _buildDashboardCard(
                       icon: Icons.receipt_long,
-                      title: 'الفواتير والمشتريات',
+                      title: tr('الفواتير والمشتريات'),
                       color: const Color.fromARGB(255, 66, 121, 3),
                       onTap: () => _goTo(
                         '/invoice?groupId=${widget.workspaceId}&isFromWorkSpace=true&type=بيع',
@@ -602,7 +617,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['العملاء والموردين'] == true)
                     _buildDashboardCard(
                       icon: Icons.account_balance_wallet,
-                      title: 'العملاء والموردين',
+                      title: tr('العملاء والموردين'),
                       color: const Color.fromARGB(255, 7, 108, 162),
                       onTap: () =>
                           _goTo('/customers-suppliers/${widget.workspaceId}'),
@@ -639,7 +654,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                       onTap: () {
                         _goTo('/store-dashboard/${widget.workspaceId}');
                       },
-                      child: const Padding(
+                      child:  Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: 18,
                           vertical: 16,
@@ -650,7 +665,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                             Icon(Icons.store, color: Colors.white, size: 24),
                             SizedBox(width: 10),
                             Text(
-                              'المتجـــر الإليكتروني',
+                              tr('المتجـــر الإليكتروني'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 17,
@@ -663,7 +678,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                     ),
                   ),
                 ),
-              _buildSectionHeader('إدارة الصيانة والموارد البشرية'),
+              _buildSectionHeader(tr('إدارة الصيانة والموارد البشرية')),
               _buildDashboardCards(
                 maxCrossAxisExtent: kIsWeb ? 180 : 220,
                 children: [
@@ -671,21 +686,21 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['الأصول والمعدات'] == true)
                     _buildDashboardCard(
                       icon: Iconsax.building_4,
-                      title: 'الأصول والمعدات',
+                      title: tr('الأصول والمعدات'),
                       color: const Color.fromARGB(255, 126, 6, 98),
                       onTap: () => _goTo('/assets/${widget.workspaceId}'),
                     ),
                   if (permissions['إضافة أصل أو معدة'] == true)
                     _buildDashboardCard(
                       icon: Icons.precision_manufacturing,
-                      title: 'إضافة أصل أو معدة',
+                      title: tr('إضافة أصل أو معدة'),
                       color: const Color.fromARGB(255, 139, 10, 194),
                       onTap: () => _goTo('/add-asset/${widget.workspaceId}'),
                     ),
                   // Common Cards
                   _buildDashboardCard(
                     icon: Icons.assignment,
-                    title: 'المهام والأعطال',
+                    title: tr('المهام والأعطال'),
                     color: Colors.blue,
                     onTap: () => _goTo(
                       '/tasks/${widget.workspaceId}?isAdmin=$isAdmin&isFinishTasks=${permissions['إنهاء المهام']}',
@@ -695,7 +710,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['إضافة مهمة'] == true)
                     _buildDashboardCard(
                       icon: Icons.add_circle,
-                      title: 'إضافة مهمة',
+                      title: tr('إضافة مهمة'),
                       color: const Color.fromARGB(255, 97, 12, 108),
                       onTap: () {
                         _goTo('/add-task?groupId=${widget.workspaceId}');
@@ -706,13 +721,13 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                     ),
                   _buildDashboardCard(
                     icon: Icons.handyman,
-                    title: 'الابلاغ عن الاعطال',
+                    title: tr('الابلاغ عن الاعطال'),
                     color: const Color.fromARGB(255, 126, 34, 34),
                     onTap: () => _goTo('/add-report/${widget.workspaceId}'),
                   ),
                   _buildDashboardCard(
                     icon: Icons.group,
-                    title: 'الفريق',
+                    title: tr('الفريق'),
                     color: Colors.green,
                     onTap: () => _goTo(
                       '/team/${widget.workspaceId}?adminId=${Uri.encodeQueryComponent((workspaceData!['adminId'] ?? '').toString())}&isXadmin=${workspaceData!['adminId'] == uid}&isAdmin=$isAdmin',
@@ -721,7 +736,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                   if (permissions['الحضور والانصراف'] == true)
                     _buildDashboardCard(
                       icon: Icons.badge,
-                      title: 'الحضور والانصراف',
+                      title: tr('الحضور والانصراف'),
                       color: const Color.fromARGB(255, 6, 104, 160),
                       onTap: () => _goTo(
                         '/attendance/${widget.workspaceId}?isAdmin=$isAdmin',
@@ -748,7 +763,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
 
                         return _buildDashboardCard(
                           icon: Icons.person_add,
-                          title: 'طلبات الانضمام',
+                          title: tr('طلبات الانضمام'),
                           color: const Color.fromARGB(255, 16, 10, 194),
                           badgeCount: notificationCount,
                           onTap: () =>
@@ -758,6 +773,73 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                     ),
                 ],
               ),
+              SizedBox(height: 10),
+              if (permissions['الفواتير والمشتريات'] == true)
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: LinearGradient(
+                      colors: _headerGradientColors,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _headerGradientColors.last.withValues(
+                          alpha: 0.28,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: const Color.fromARGB(0, 0, 0, 0),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () {
+                        // النظام المحاسبي الكامل: دليل الحسابات، القيود،
+                        // دفتر الأستاذ، ميزان المراجعة، القوائم المالية،
+                        // أرصدة العملاء والموردين + ترابط كل الفروع.
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => AccountingHomeScreen(
+                              groupId: widget.workspaceId,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 16,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                            SizedBox(width: 10),
+                            Text(
+                              tr('الحســـــــــــــابات'),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -853,7 +935,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'إعدادات العرض',
+                        tr('إعدادات العرض'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
@@ -870,14 +952,14 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                           color: accentColor,
                         ),
                         title: Text(
-                          'الوضع الداكن',
+                          tr('الوضع الداكن'),
                           style: TextStyle(
                             color: titleColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
-                          dark ? 'مظهر داكن مريح للعين' : 'مظهر فاتح وواضح',
+                          dark ? tr('مظهر داكن مريح للعين') : tr('مظهر فاتح وواضح'),
                           style: TextStyle(color: mutedColor, fontSize: 12),
                         ),
                         activeColor: accentColor,
@@ -909,14 +991,14 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                           color: _isListView ? mutedColor : accentColor,
                         ),
                         title: Text(
-                          'عرض شبكي',
+                          tr('عرض شبكي'),
                           style: TextStyle(
                             color: titleColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
-                          'بطاقات في شبكة',
+                          tr('بطاقات في شبكة'),
                           style: TextStyle(color: mutedColor, fontSize: 12),
                         ),
                         onChanged: (value) {
@@ -941,14 +1023,14 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                           color: _isListView ? accentColor : mutedColor,
                         ),
                         title: Text(
-                          'عرض قائمة',
+                          tr('عرض قائمة'),
                           style: TextStyle(
                             color: titleColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
-                          'بطاقات ممتدة لسهولة القراءة',
+                          tr('بطاقات ممتدة لسهولة القراءة'),
                           style: TextStyle(color: mutedColor, fontSize: 12),
                         ),
                         onChanged: (value) {

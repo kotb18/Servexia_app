@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:maintenance/admin/usersDetails.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 class GroupsMintor extends StatefulWidget {
   const GroupsMintor({super.key});
@@ -20,8 +21,8 @@ class _GroupsMintorState extends State<GroupsMintor> {
     return Scaffold(
       backgroundColor: Colors.grey[50], // خلفية فاتحة جداً لإبراز البطاقات
       appBar: AppBar(
-        title: const Text(
-          'متابعة المجموعات',
+        title:  Text(
+          tr('متابعة المجموعات'),
           style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
@@ -47,7 +48,7 @@ class _GroupsMintorState extends State<GroupsMintor> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      '$count مجموعة',
+                      trParams('{p1} مجموعة', {'p1': count}),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -79,8 +80,8 @@ class _GroupsMintorState extends State<GroupsMintor> {
             itemBuilder: (context, index) {
               final groupData = groups[index].data() as Map<String, dynamic>;
               return _buildGroupCard(
-                groupData['name'] ?? 'بدون اسم',
-                groupData['adminName'] ?? 'بدون مسؤول',
+                groupData['name'] ?? tr('بدون اسم'),
+                groupData['adminName'] ?? tr('بدون مسؤول'),
                 groups[index].id,
               );
             },
@@ -138,7 +139,7 @@ class _GroupsMintorState extends State<GroupsMintor> {
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      'المسؤول: $admin',
+                      trParams('المسؤول: {p1}', {'p1': admin}),
                       style: TextStyle(color: Colors.grey[600], fontSize: 13),
                     ),
                   ),
@@ -171,7 +172,7 @@ class _GroupsMintorState extends State<GroupsMintor> {
           Icon(Icons.group_off_outlined, size: 80, color: Colors.grey[300]),
           const SizedBox(height: 16),
           Text(
-            'لا توجد مجموعات حالياً',
+            tr('لا توجد مجموعات حالياً'),
             style: TextStyle(
               color: Colors.grey[500],
               fontSize: 18,

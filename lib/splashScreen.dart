@@ -2,9 +2,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
 import 'dart:async';
 
 import 'package:maintenance/utils/browser_detector.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 bool? isCompleted;
 int? versionNumber;
@@ -64,7 +66,12 @@ class _SplashScreenState extends State<SplashScreen>
 
     if (!mounted) return;
 
-    if (versionNumber != 1) {
+    // بيانات الإدارة اختيارية أثناء التطوير أو عند تعذر الوصول إلى Firestore.
+    // لا نرسل المستخدم إلى صفحة التحديث إلا إذا كانت البيانات مكتملة وصريحة.
+    if (versionNumber != null &&
+        versionNumber != 1 &&
+        linkStore != null &&
+        linkStore!.isNotEmpty) {
       context.go(
         Uri(
           path: '/update-version',
@@ -180,9 +187,9 @@ class _SplashScreenState extends State<SplashScreen>
                     children: [
                       const Icon(Icons.ios_share, color: Colors.white),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'للتجربة الأفضل، افتح الموقع في المتصفح الخارجي',
+                          tr('للتجربة الأفضل، افتح الموقع في المتصفح الخارجي'),
                           style: TextStyle(color: Colors.white, fontSize: 13),
                           textAlign: TextAlign.right,
                         ),
@@ -202,8 +209,8 @@ class _SplashScreenState extends State<SplashScreen>
                             vertical: 6,
                           ),
                         ),
-                        child: const Text(
-                          'افتح الآن',
+                        child: Text(
+                          tr('افتح الآن'),
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
@@ -222,7 +229,25 @@ class _SplashScreenState extends State<SplashScreen>
                     Transform.scale(scale: _animation.value, child: child),
                 child: SizedBox(
                   height: size.height,
-                  child: Image.asset('images/222.png', fit: BoxFit.fill),
+                  child: Image.asset(
+                    'images/222.png',
+                    fit: BoxFit.fill,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF3155D9), Color(0xFF17234D)],
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.build_circle_outlined,
+                        color: Colors.white,
+                        size: 96,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

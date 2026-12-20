@@ -1,10 +1,8 @@
-import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 List assetIds = [];
 String? selectedAssetId;
@@ -126,7 +124,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
               onTap: onTap,
               style: TextStyle(color: Colors.blue),
               decoration: InputDecoration(
-                labelText: 'اسم المهمة',
+                labelText: tr('اسم المهمة'),
                 prefixIcon: const Icon(
                   Icons.task_alt,
                   color: Color(0xFF1A237E),
@@ -247,17 +245,17 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     if (selectedMembers.isEmpty) {
-      _snack('اختر عضو واحد على الأقل');
+      _snack(tr('اختر عضو واحد على الأقل'));
       return;
     }
 
     if (assetIds.isEmpty) {
-      _snack('اختر المعدة ');
+      _snack(tr('اختر المعدة '));
       return;
     }
 
     if (taskDateTime == null) {
-      _snack('اختر تاريخ ووقت المهمة');
+      _snack(tr('اختر تاريخ ووقت المهمة'));
       return;
     }
 
@@ -296,9 +294,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
       await sendTopicNotification(
         topic: widget.groupId,
-        title: 'مهمة جديدة',
+        title: tr('مهمة جديدة'),
         body:
-            'تم إضافة مهمة جديدة: ${widget.fromConstTasks ? widget.title.text.trim() : titleController.text.trim()}',
+            '${tr('تم إضافة مهمة جديدة:')} ${widget.fromConstTasks ? widget.title.text.trim() : titleController.text.trim()}',
       );
 
       if (mounted && widget.fromConstTasks) {
@@ -307,7 +305,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       } else if (mounted)
         Navigator.pop(context);
     } catch (e) {
-      _snack('حدث خطأ أثناء الحفظ');
+      _snack(tr('حدث خطأ أثناء الحفظ'));
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -323,7 +321,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     // 2️⃣ لازم يكون فيه عضو واحد على الأقل مكلف بالمهمة
     // ============================================================
     if (selectedMembers.isEmpty) {
-      _snack('اختر عضو واحد على الأقل');
+      _snack(tr('اختر عضو واحد على الأقل'));
       return;
     }
 
@@ -331,7 +329,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     // 3️⃣ لازم يتم اختيار معدة واحدة على الأقل
     // ============================================================
     if (assetIds.isEmpty) {
-      _snack('اختر المعدة');
+      _snack(tr('اختر المعدة'));
       return;
     }
 
@@ -339,7 +337,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     // 4️⃣ لازم يتم تحديد تاريخ ووقت بداية المهمة
     // ============================================================
     if (taskDateTime == null) {
-      _snack('اختر تاريخ ووقت المهمة');
+      _snack(tr('اختر تاريخ ووقت المهمة'));
       return;
     }
 
@@ -439,8 +437,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
       await sendTopicNotification(
         topic: widget.groupId,
-        title: 'مهمة جديدة',
-        body: 'تم إضافة مهمة جديدة: $taskTitle',
+        title: tr('مهمة جديدة'),
+        body: '${tr('تم إضافة مهمة جديدة:')} $taskTitle',
       );
 
       // ============================================================
@@ -459,7 +457,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       debugPrint('Error saving task: $e');
 
       if (mounted) {
-        _snack('حدث خطأ أثناء حفظ المهمة');
+        _snack(tr('حدث خطأ أثناء حفظ المهمة'));
       }
     } finally {
       // ============================================================
@@ -602,7 +600,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('المكلفون بالمهمة', Icons.people_outline),
+        _sectionTitle(tr('المكلفون بالمهمة'), Icons.people_outline),
         InkWell(
           onTap: () async {
             final selected = await showDialog<Set<String>>(
@@ -613,8 +611,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15),
                   ),
-                  title: const Text(
-                    'اختر أعضاء المهمة',
+                  title:  Text(
+                    tr('اختر أعضاء المهمة'),
                     textAlign: TextAlign.center,
                   ),
                   content: SizedBox(
@@ -650,8 +648,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(context, null),
-                      child: const Text(
-                        'إلغاء',
+                      child:  Text(
+                        tr('إلغاء'),
                         style: TextStyle(color: Colors.grey),
                       ),
                     ),
@@ -663,8 +661,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                         ),
                       ),
                       onPressed: () => Navigator.pop(context, tempSelected),
-                      child: const Text(
-                        'تأكيد',
+                      child:  Text(
+                        tr('تأكيد'),
                         style: TextStyle(color: Colors.white),
                       ),
                     ),
@@ -694,7 +692,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 Expanded(
                   child: Text(
                     selectedMembers.isEmpty
-                        ? 'اختر الأعضاء'
+                        ? tr('اختر الأعضاء')
                         : members
                               .where((m) => selectedMembers.contains(m['id']))
                               .map((m) => m['name'])
@@ -723,8 +721,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         elevation: 0,
         backgroundColor: Colors.white,
         centerTitle: true,
-        title: const Text(
-          'إضافة مهمة جديدة',
+        title:  Text(
+          tr('إضافة مهمة جديدة'),
           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
         ),
         leading: IconButton(
@@ -754,19 +752,19 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                         );
                         //  await getTaskSuggestions();
                       },
-                      label: Text('المهام الثابتة'),
+                      label: Text(tr('المهام الثابتة')),
                     ),
                     const SizedBox(height: 10),
                     _buildTaskTitleField(
                       validator: (v) =>
-                          v == null || v.isEmpty ? 'أدخل العنوان' : null,
+                          v == null || v.isEmpty ? tr('أدخل العنوان') : null,
                     ),
                     const SizedBox(height: 16),
                     _buildTextField(
                       controller: widget.fromConstTasks
                           ? widget.description
                           : descController,
-                      label: 'وصف المهمة',
+                      label: tr('وصف المهمة'),
                       icon: Icons.description_outlined,
                       maxLines: 3,
                       onTap: () {},
@@ -778,7 +776,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                       child: Divider(),
                     ),
                     _sectionTitle(
-                      'المعدات المرتبطة',
+                      tr('المعدات المرتبطة'),
                       Icons.settings_suggest_outlined,
                     ),
                     _siteDropdown(),
@@ -800,7 +798,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Divider(),
                     ),
-                    _sectionTitle('التوقيت', Icons.calendar_month_outlined),
+                    _sectionTitle(tr('التوقيت'), Icons.calendar_month_outlined),
                     InkWell(
                       onTap: _pickDateTime,
                       child: Container(
@@ -819,7 +817,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                             const SizedBox(width: 12),
                             Text(
                               taskDateTime == null
-                                  ? 'اختر تاريخ ووقت المهمة'
+                                  ? tr('اختر تاريخ ووقت المهمة')
                                   : DateFormat(
                                       'yyyy/MM/dd - hh:mm a',
                                     ).format(taskDateTime!),
@@ -855,8 +853,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                           elevation: 2,
                         ),
                         onPressed: _saveTask,
-                        child: const Text(
-                          'حفظ المهمة',
+                        child:  Text(
+                          tr('حفظ المهمة'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -873,7 +871,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                         await scheduleTaskReminder(
                           taskId:
                               'manual_test_${DateTime.now().millisecondsSinceEpoch}',
-                          taskTitle: '🔔 اختبار تنبيه Servexia',
+                          taskTitle: tr('🔔 اختبار تنبيه Servexia'),
                           startTime: DateTime.now().add(
                             const Duration(seconds: 90),
                           ),
@@ -882,7 +880,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
                         print('✅ تم جدولة التنبيه ليظهر بعد 50 ثانية');
                       },
-                      child: const Text('اختبار التنبيه بعد 50 ثانية'),
+                      child:  Text(tr('اختبار التنبيه بعد 50 ثانية')),
                     ), */
                   ],
                 ),
@@ -907,7 +905,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             .toList();
 
         return _customDropdown(
-          hint: 'اختر الموقع',
+          hint: tr('اختر الموقع'),
           value: selectedSite,
           items: sites,
           onChanged: (v) {
@@ -941,7 +939,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             .toList();
 
         return _customDropdown(
-          hint: 'اختر المكان',
+          hint: tr('اختر المكان'),
           value: selectedLocation,
           items: locations,
           onChanged: (v) {
@@ -975,7 +973,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             .toList();
 
         return _customDropdown(
-          hint: 'اختر اسم المعدة',
+          hint: tr('اختر اسم المعدة'),
           value: selectedAssetName,
           items: names,
           onChanged: (v) {
@@ -1006,12 +1004,12 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         final docs = snap.data!.docs;
 
         return DropdownButtonFormField<String>(
-          decoration: _dropdownDecoration('اختر رقم المعدة'),
+          decoration: _dropdownDecoration(tr('اختر رقم المعدة')),
           initialValue: selectedAssetId,
           items: docs.map((doc) {
             return DropdownMenuItem<String>(
               value: doc.id,
-              child: Text(doc['number']?.toString() ?? 'بدون رقم'),
+              child: Text(doc['number']?.toString() ?? tr('بدون رقم')),
             );
           }).toList(),
           onChanged: (String? v) {
@@ -1075,175 +1073,21 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
 // --- FCM Functions (Keep original logic) ---
 
-Future<String> getAccessToken() async {
-  const serviceAccount = {
-    "client_email":
-        "firebase-adminsdk-fbsvc@maintenance-b7282.iam.gserviceaccount.com",
-    "private_key":
-        "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC9cKtKpsZcrdxM\nq1nXAX9lK64kvOk2r8SELU2IghVhInV7aPDruKyUbM0Fr2hyrEBKw+QgFHg7W4GR\nSstTirBrAelDWTVI2ARhnkNuHfPyAQMQni918S4tbqTB4On0ZqiSiQ7lit134tQF\n7bQ5FzbG9RkTA58nn0NpcZtA0dUc8HisY9yLma5IjixAlSJv87iDBXb+CYt0V/+T\nAL+Fm1soZ267Y6dXORL4bJYqmFcwEctJiAsYqSTgkiBdOulYV29ZFCq9C3JXtA4/\nHGW8xq976gaykoVQ2vzyReYNR8fIizRk/mWY/auF763MhSdKFpFSnTWvDm9lFRSQ\nAwiPLGcpAgMBAAECggEAHRaCxriq9qofjIo3BkONmyxE1hFHwgTlKOKH6DEJNVwE\nLAnmDFvT7Ap0xK21XP5D9Pb1PVPHTl3znCqe49oE0rl9ZsD45JF+wrp5YhwpS/yJ\nyvBvGy4ISCOYGsj9Q3DL64wuBGL5NKJYqfxg0u9UkuIpknjY5E2ZHUS7cQ2HKqUi\nQgVbKd+Vx2qy2AjVyp3L+3CoJ3PslTE7NvsS9uT2+1T/LDbizN2ufGK4OyDmg4Wc\n/y1qP/MYHQa+pM+lsO7i+0OLuV5EDVBUB4OT/nVwY6HYm2lzgr21/UUztmCNYQ8Z\nyfOGXH4uQYcXJX0U/VLXRzbrBbUpnWAMlochXyYLsQKBgQDlrNOebzmGkMsIOVj8\ngDmFYa/cn/4Wlemk/Fv7dkKVVIa6CShdowLXAC6n2FvnMKpsC83tYRe8FmwKCLbh\nrEtPKCvuf36cvpmkef/8jjmLc7yoVW7qCFNGHdxrW6nKbeqyB72tDoTXFvgXOaNl\nIxYzTr2B3jNp6QOYNTeSLLuTJQKBgQDTJ0Jd7httA/40hR5wYxTgi/ymjNoTvK1i\nFniNkaAb4fjPU4Sa1mqBAuvfQ8hxASfpgumgasg6+DlG9O5n+NxToFhfuyV2STz6\nHncds4OHRUCExXDEahrdS4qaLGhx+siHoQQqljYbmIbffqbG5jX0FSr4+HXj6nw7\nV2sf7uiGtQKBgEvRC2JnkPPM5FjopWlk4pgXMTiBUB0gi6o87BhMZ5pn9rl+wGZ4\noz1aAAzELUJaHEfida4AuRcLx8pgKg7BE3Mj7ayjRaZ0fL+AznIOeQyBvitLWHvF\nF8gzn0mJTrlWI311dLWl71AZcvgnvLpsJK33NjOiqBI0K02Zc6i7P4hJAoGAeNwX\n2LvZZuTKNDWd3qZX5M87pfkpOfLdKy/BgQbBpjQJvmIHnLjt7TpG2Fxr9oK63aXZ\nI8D7KwW5gyve6hQ/yH4XF3R/VN1G0cNuWsnNlzfEXjrE+SfiiJgclXKltdfdwAQh\n5l5kShdb28EapO5QI42aMzfEAtjMkwrOflC5N6ECgYAJBqWDPTuQJR6lG8LC2fNQ\nODtFJGGhxk/YA7JI4JWjE7RimVT7rphnoSMqUusQiis4UkvP4zGYWda5Bq170J25\nzannFLP/fTkPL8gDWOHOFTqU93VSmqVHAKVQbllXcuVHgehfv5zct9KoVAXoQONG\nKYjV1i62aKLsRCFtlC35Rg==\n-----END PRIVATE KEY-----\n",
-    "token_uri": "https://oauth2.googleapis.com/token",
-  };
-
-  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  final jwt = JWT({
-    "iss": serviceAccount['client_email'],
-    "scope": "https://www.googleapis.com/auth/firebase.messaging",
-    "aud": serviceAccount['token_uri'],
-    "iat": now,
-    "exp": now + 3600,
-  });
-
-  final signedJwt = jwt.sign(
-    RSAPrivateKey(serviceAccount['private_key']!),
-    algorithm: JWTAlgorithm.RS256,
-  );
-
-  final response = await http.post(
-    Uri.parse(serviceAccount['token_uri']!),
-    headers: {"Content-Type": "application/x-www-form-urlencoded"},
-    body: {
-      "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      "assertion": signedJwt,
-    },
-  );
-
-  final data = jsonDecode(response.body);
-  if (data['access_token'] == null) {
-    throw Exception("Failed to get access token: ${response.body}");
-  }
-  return data['access_token'];
-}
-
+/// يرسل إشعارًا لمجموعة عبر Cloud Function (بدون أي مفتاح داخل التطبيق).
+/// [topic] هو groupId. الفشل لا يوقف حفظ المهمة، يُسجَّل فقط.
 Future<void> sendTopicNotification({
   required String topic,
   required String title,
   required String body,
 }) async {
-  print(
-    "Sending notification to topic: $topic with title: $title and body: $body",
-  );
-
-  String? accessToken;
-
   try {
-    accessToken = await getAccessToken();
+    await FirebaseFunctions.instance
+        .httpsCallable('sendGroupNotification')
+        .call({'groupId': topic, 'title': title, 'body': body});
+  } on FirebaseFunctionsException catch (e) {
+    debugPrint('❌ sendGroupNotification failed: ${e.code} ${e.message}');
   } catch (e) {
-    print("❌ Failed to get access token: $e");
-    return;
-  }
-
-  // لو getAccessToken رجع null أو فاضي
-  if (accessToken.trim().isEmpty) {
-    print("❌ Access token is null or empty");
-    return;
-  }
-
-  print("✅ Obtained access token");
-
-  final url = Uri.parse(
-    "https://fcm.googleapis.com/v1/projects/maintenance-b7282/messages:send",
-  );
-
-  try {
-    final response = await http.post(
-      url,
-      headers: {
-        "Authorization": "Bearer $accessToken",
-        "Content-Type": "application/json",
-      },
-      body: jsonEncode({
-        "message": {
-          "topic": topic,
-          "notification": {"title": title, "body": body},
-          "data": {"route": "home"},
-          "android": {
-            "priority": "HIGH",
-            "notification": {"channel_id": "high_importance_channel"},
-          },
-        },
-      }),
-    );
-
-    print("FCM status: ${response.statusCode}");
-    print("FCM response: ${response.body}");
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      print("✅ Notification sent successfully");
-    } else {
-      print("❌ Failed to send notification");
-    }
-  } catch (e) {
-    print("❌ Error sending notification: $e");
-  }
-}
-
-Future<void> sendNotificationToDevice({
-  required String deviceToken,
-  required String title,
-  required String body,
-}) async {
-  print('111111111111111111111111111111111');
-
-  // التأكد من وجود Device Token
-  if (deviceToken.trim().isEmpty) {
-    print("❌ Device token is empty");
-    return;
-  }
-
-  String? accessToken;
-
-  // الحصول على Access Token
-  try {
-    accessToken = await getAccessToken();
-  } catch (e) {
-    print("❌ Failed to get access token: $e");
-    return;
-  }
-
-  // التأكد من أن Access Token موجود
-  if (accessToken.trim().isEmpty) {
-    print("❌ Access token is null or empty");
-    return;
-  }
-
-  print("✅ Access token obtained");
-
-  final url = Uri.parse(
-    "https://fcm.googleapis.com/v1/projects/maintenance-b7282/messages:send",
-  );
-
-  final payload = {
-    "message": {
-      "token": deviceToken,
-      "notification": {"title": title, "body": body},
-      "android": {
-        "priority": "HIGH",
-        "notification": {"channel_id": "high_importance_channel"},
-      },
-      "data": {"route": "home"},
-    },
-  };
-
-  try {
-    final response = await http.post(
-      url,
-      headers: {
-        "Authorization": "Bearer $accessToken",
-        "Content-Type": "application/json",
-      },
-      body: jsonEncode(payload),
-    );
-
-    print("FCM Response Status: ${response.statusCode}");
-    print("FCM Response Body: ${response.body}");
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      print("✅ Notification sent successfully");
-    } else {
-      print("❌ Failed to send notification");
-    }
-  } catch (e) {
-    print("❌ Error sending notification: $e");
+    debugPrint('❌ sendGroupNotification error: $e');
   }
 }
 
@@ -1267,12 +1111,12 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('تأكيد الحذف'),
-          content: const Text('هل أنت متأكد أنك تريد حذف هذه المهمة؟'),
+          title:  Text(tr('تأكيد الحذف')),
+          content:  Text(tr('هل أنت متأكد أنك تريد حذف هذه المهمة؟')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
+              child:  Text(tr('إلغاء')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -1285,7 +1129,7 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                     });
                 Navigator.pop(context);
               },
-              child: const Text('حذف', style: TextStyle(color: Colors.white)),
+              child:  Text(tr('حذف'), style: TextStyle(color: Colors.white)),
             ),
           ],
         );
@@ -1338,8 +1182,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'تعديل المهمة',
+             Text(
+              tr('تعديل المهمة'),
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -1349,8 +1193,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
             const SizedBox(height: 20),
             TextField(
               controller: editTitleController,
-              decoration: const InputDecoration(
-                labelText: 'العنوان',
+              decoration:  InputDecoration(
+                labelText: tr('العنوان'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1358,8 +1202,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
             TextField(
               controller: editDescController,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'الوصف',
+              decoration:  InputDecoration(
+                labelText: tr('الوصف'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1373,8 +1217,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                 backgroundColor: const Color(0xFF1A237E),
                 minimumSize: const Size(double.infinity, 50),
               ),
-              child: const Text(
-                'حفظ التعديلات',
+              child:  Text(
+                tr('حفظ التعديلات'),
                 style: TextStyle(color: Colors.white),
               ),
             ),
@@ -1421,8 +1265,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const Text(
-                  'إضافة مهمة ثابتة جديدة',
+                 Text(
+                  tr('إضافة مهمة ثابتة جديدة'),
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
@@ -1436,8 +1280,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                 TextField(
                   controller: constTitleController,
                   decoration: InputDecoration(
-                    labelText: 'اسم المهمة',
-                    hintText: 'مثال: فحص يومي للمعدات',
+                    labelText: tr('اسم المهمة'),
+                    hintText: tr('مثال: فحص يومي للمعدات'),
                     prefixIcon: const Icon(
                       Icons.task_alt,
                       color: Color(0xFF1A237E),
@@ -1461,7 +1305,7 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                   controller: constDescController,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    labelText: 'وصف المهمة',
+                    labelText: tr('وصف المهمة'),
                     prefixIcon: const Icon(
                       Icons.description_outlined,
                       color: Color(0xFF1A237E),
@@ -1492,8 +1336,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: const Text(
-                          'إلغاء',
+                        child:  Text(
+                          tr('إلغاء'),
                           style: TextStyle(fontFamily: 'Cairo'),
                         ),
                       ),
@@ -1533,8 +1377,8 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                           ),
                           elevation: 2,
                         ),
-                        child: const Text(
-                          'تأكيد الإضافة',
+                        child:  Text(
+                          tr('تأكيد الإضافة'),
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontWeight: FontWeight.bold,
@@ -1557,7 +1401,7 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إدارة المهام الثابتة'),
+        title:  Text(tr('إدارة المهام الثابتة')),
         backgroundColor: const Color(0xFF1A237E),
         foregroundColor: Colors.white,
       ),
@@ -1569,7 +1413,7 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
             onPressed: () {
               addConstTask();
             },
-            label: Text('اضافة مهمة ثابتة'),
+            label: Text(tr('اضافة مهمة ثابتة')),
             icon: Icon(Icons.add_box_outlined),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color.fromARGB(255, 74, 87, 227),
@@ -1588,12 +1432,12 @@ class _ConstTasksManagerState extends State<ConstTasksManager> {
                   .snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData || !snapshot.data!.exists) {
-                  return const Center(child: Text('لا توجد مهام ثابتة حالياً'));
+                  return  Center(child: Text(tr('لا توجد مهام ثابتة حالياً')));
                 }
 
                 final data = snapshot.data!.data() as Map<String, dynamic>?;
                 if (data == null || !data.containsKey('constTasks')) {
-                  return const Center(child: Text('لا توجد مهام ثابتة حالياً'));
+                  return  Center(child: Text(tr('لا توجد مهام ثابتة حالياً')));
                 }
 
                 final List<dynamic> tasks =

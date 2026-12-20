@@ -1,3 +1,5 @@
+// ignore_for_file: file_names
+
 import 'dart:io';
 
 import 'package:awesome_dialog/awesome_dialog.dart';
@@ -12,12 +14,14 @@ import 'package:maintenance/homePage.dart';
 import 'package:maintenance/invoiceSettings.dart';
 import 'package:maintenance/models.dart';
 import 'package:maintenance/myInvoices.dart';
+import 'package:maintenance/accounts/accounting_service.dart';
 import 'package:maintenance/warehouseScreen.dart';
 import 'package:maintenance/workSpace.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:maintenance/l10n/locale_controller.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // ═══ SECTION 1: CONSTANTS & THEME ══════════════════════════════════════════════
@@ -157,8 +161,34 @@ class InvoiceState extends ChangeNotifier {
   String? companyEmail;
   String? companyLogoPath;
 
+  // Form controllers belong to the invoice state, not file-level globals.
+  final nameController = TextEditingController();
+  final addressController = TextEditingController();
+  final phoneController = TextEditingController();
+  final notesController = TextEditingController();
+  final taxController = TextEditingController(text: '0');
+  final discountController = TextEditingController(text: '0');
+  final installmentRateController = TextEditingController(text: '0');
+  final downPaymentController = TextEditingController(text: '0');
+  final numberOfInstallmentsController = TextEditingController(text: '1');
+  final installmentPeriodController = TextEditingController(text: '30');
+  final maintenanceDescController = TextEditingController();
+  final maintenancePriceController = TextEditingController();
+
   double? amountPaid;
   double? amountDue;
+
+  // Installment calculation details
+  double baseTotal = 0.0;
+  double installmentRate = 0.0;
+  double installmentFee = 0.0;
+  double finalTotal = 0.0;
+  double downPaymentPercent = 0.0;
+  double downPaymentAmount = 0.0;
+  double downPaymentValue = 0.0;
+  double remainingAmount = 0.0;
+  int numberOfInstallments = 1;
+  int installmentPeriodDays = 30;
 
   bool showLogo = true;
   bool showAddress = true;
@@ -171,6 +201,13 @@ class InvoiceState extends ChangeNotifier {
   // For return invoices
   String? originalInvoiceId;
   String? originalInvoiceNumber;
+  String? generatedInvoiceNumber;
+
+  // Transient form data belongs to the state, not file-level globals.
+  String? selectedPaymentMethod = 'كاش';
+  String returnType = '';
+  final List<Map> returnItems = [];
+  final List<Map<String, dynamic>> maintenanceItems = [];
 
   // Payment schedule
   List<Map<String, dynamic>> paymentScheduleData = [
@@ -238,10 +275,51 @@ class InvoiceState extends ChangeNotifier {
     discountValue = 0.0;
     taxValue = 0.0;
     total = 0.0;
+    baseTotal = 0.0;
+    installmentRate = 0.0;
+    installmentFee = 0.0;
+    finalTotal = 0.0;
+    downPaymentPercent = 0.0;
+    downPaymentValue = 0.0;
+    remainingAmount = 0.0;
+    numberOfInstallments = 1;
+    installmentPeriodDays = 30;
     originalInvoiceId = null;
     originalInvoiceNumber = null;
+    generatedInvoiceNumber = null;
+    selectedPaymentMethod = 'كاش';
+    returnType = '';
+    returnItems.clear();
+    maintenanceItems.clear();
+    nameController.clear();
+    addressController.clear();
+    phoneController.clear();
+    notesController.clear();
+    taxController.text = '0';
+    discountController.text = '0';
+    installmentRateController.text = '0';
+    downPaymentController.text = '0';
+    numberOfInstallmentsController.text = '1';
+    installmentPeriodController.text = '30';
     resetPaymentSchedule();
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    addressController.dispose();
+    phoneController.dispose();
+    notesController.dispose();
+    taxController.dispose();
+    discountController.dispose();
+    installmentRateController.dispose();
+    downPaymentController.dispose();
+    numberOfInstallmentsController.dispose();
+    installmentPeriodController.dispose();
+    maintenanceDescController.dispose();
+    maintenancePriceController.dispose();
+    super.dispose();
   }
 }
 
@@ -297,11 +375,17 @@ class _InvoicePageState extends State<InvoicePage>
   late double totalPaidInstallments = 0.0;
   late String paymentMethodReturn = '';
   late bool isEditMode;
+
+  /// [إصلاح M2 — تقرير المراجعة الثالثة] هل نعدّل فاتورة بيع/شراء محفوظة؟
+  /// بنودها المخزنية مُقفلة: لا حذف ولا تغيير كميات (القيد والمخزون
+  /// مرتبطان بالكميات وقت الإصدار) — التصحيح بمرتجع أو إلغاء وإعادة إصدار.
+  bool get isEditingSavedStockInvoice =>
+      widget.isEditMode && widget.invoice?.id != null;
   String invoiceCreatorName = 'currentUser';
   final List<InvoiceTypeModel> invoiceTypes = [
-    const InvoiceTypeModel(
-      title: 'فاتورة بيع',
-      type: 'بيع',
+    InvoiceTypeModel(
+      title: tr('فاتورة بيع'),
+      type: tr('بيع'),
       titleEnglish: 'sale',
       icon: Icons.shopping_cart_outlined,
       color: AppColors.success,
@@ -310,9 +394,9 @@ class _InvoicePageState extends State<InvoicePage>
       allowsManualItems: false,
       requiresOriginalInvoice: false,
     ),
-    const InvoiceTypeModel(
-      title: 'فاتورة شراء',
-      type: 'شراء',
+    InvoiceTypeModel(
+      title: tr('فاتورة شراء'),
+      type: tr('شراء'),
       titleEnglish: 'purchase',
       icon: Icons.shopping_bag_outlined,
       color: AppColors.primary,
@@ -321,9 +405,9 @@ class _InvoicePageState extends State<InvoicePage>
       allowsManualItems: false,
       requiresOriginalInvoice: false,
     ),
-    const InvoiceTypeModel(
-      title: 'مرتجع',
-      type: 'مرتجع',
+    InvoiceTypeModel(
+      title: tr('مرتجع'),
+      type: tr('مرتجع'),
       titleEnglish: 'return',
       icon: Icons.assignment_return_outlined,
       color: AppColors.danger,
@@ -332,9 +416,9 @@ class _InvoicePageState extends State<InvoicePage>
       allowsManualItems: false,
       requiresOriginalInvoice: true,
     ),
-    const InvoiceTypeModel(
-      title: 'فاتورة صيانة',
-      type: 'صيانة',
+    InvoiceTypeModel(
+      title: tr('فاتورة صيانة'),
+      type: tr('صيانة'),
       titleEnglish: 'maintenance',
       icon: Icons.build_outlined,
       color: AppColors.warning,
@@ -343,9 +427,9 @@ class _InvoicePageState extends State<InvoicePage>
       allowsManualItems: true,
       requiresOriginalInvoice: false,
     ),
-    const InvoiceTypeModel(
-      title: 'عرض سعر',
-      type: 'عرض سعر',
+    InvoiceTypeModel(
+      title: tr('عرض سعر'),
+      type: tr('عرض سعر'),
       titleEnglish: 'quote',
       icon: Icons.description_outlined,
       color: AppColors.secondary,
@@ -430,14 +514,14 @@ class _InvoicePageState extends State<InvoicePage>
       state.reset();
       widget.itemsPurchase.clear();
       widget.itemsSale.clear();
-      returnItems.clear();
-      returnType = '';
-      selectedPaymentMethod = 'كاش';
-      taxController.text = '0.0';
-      discountController.text = '0.0';
-      nameController.clear();
-      phoneController.clear();
-      addressController.clear();
+      state.returnItems.clear();
+      state.returnType = '';
+      state.selectedPaymentMethod = 'كاش';
+      state.taxController.text = '0.0';
+      state.discountController.text = '0.0';
+      state.nameController.clear();
+      state.phoneController.clear();
+      state.addressController.clear();
 
       // Clear items based on type
       if (newType != 'بيع' && newType != 'عرض سعر') {
@@ -452,7 +536,7 @@ class _InvoicePageState extends State<InvoicePage>
   }
 
   Future<void> _selectOriginalInvoice(bool isSelectionMode) async {
-    returnItems.clear();
+    state.returnItems.clear();
     final result = await Navigator.push(
       context,
       MaterialPageRoute(
@@ -473,13 +557,14 @@ class _InvoicePageState extends State<InvoicePage>
 
         // Auto-fill customer data from original invoice
         final customer = result.customer;
-        nameController.text = customer.name ?? '';
-        phoneController.text = customer.phone ?? '';
-        addressController.text = customer.address ?? '';
-        returnType = result.type;
-        selectedPaymentMethod = result.paymentMethod;
-        discountController.text = result.summary.discountPercent.toString();
-        taxController.text = result.summary.taxPercent.toString();
+        state.nameController.text = customer.name ?? '';
+        state.phoneController.text = customer.phone ?? '';
+        state.addressController.text = customer.address ?? '';
+        state.returnType = result.type;
+        state.selectedPaymentMethod = result.paymentMethod;
+        state.discountController.text = result.summary.discountPercent
+            .toString();
+        state.taxController.text = result.summary.taxPercent.toString();
         totalBeforeReturn = double.parse(
           result.summary.total.toStringAsFixed(2),
         );
@@ -511,7 +596,7 @@ class _InvoicePageState extends State<InvoicePage>
         widget.itemsSale.clear();
         widget.itemsPurchase.clear();
         for (var item in result.items) {
-          returnItems.add({
+          state.returnItems.add({
             'name': item.name,
             'quantity': item.quantity,
             'price': item.price,
@@ -528,7 +613,9 @@ class _InvoicePageState extends State<InvoicePage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'تم اختيار الفاتورة الأصلية: ${result.invoiceNumber}',
+              trParams('تم اختيار الفاتورة الأصلية: {p1}', {
+                'p1': result.invoiceNumber,
+              }),
             ),
             backgroundColor: AppColors.success,
           ),
@@ -538,7 +625,7 @@ class _InvoicePageState extends State<InvoicePage>
   }
 
   Future<void> _selectOriginalInvoice2(bool isSelectionMode) async {
-    returnItems.clear();
+    state.returnItems.clear();
     late Invoice? result;
     if (!mounted) return;
     final result0 = await Navigator.push(
@@ -554,8 +641,10 @@ class _InvoicePageState extends State<InvoicePage>
         // settings: RouteSettings(name: '/MyInvoices'), // اختياري لتسمية المسار
       ),
     );
+    if (result0 is! Map) return;
     result = result0['invoice'] as Invoice?;
-    isEditMode = result0['isEditMode'] ?? false;
+    isEditMode = result0['isEditMode'] == true;
+    if (result == null) return;
     if (result != null) {
       debugPrint('Selected original invoice: ${result.invoiceNumber}');
       setState(() {
@@ -564,13 +653,14 @@ class _InvoicePageState extends State<InvoicePage>
 
         // Auto-fill customer data from original invoice
         final customer = result.customer;
-        nameController.text = customer.name ?? '';
-        phoneController.text = customer.phone ?? '';
-        addressController.text = customer.address ?? '';
+        state.nameController.text = customer.name ?? '';
+        state.phoneController.text = customer.phone ?? '';
+        state.addressController.text = customer.address ?? '';
         selectedFilter = result.type;
-        selectedPaymentMethod = result.paymentMethod;
-        discountController.text = result.summary.discountPercent.toString();
-        taxController.text = result.summary.taxPercent.toString();
+        state.selectedPaymentMethod = result.paymentMethod;
+        state.discountController.text = result.summary.discountPercent
+            .toString();
+        state.taxController.text = result.summary.taxPercent.toString();
         // Copy payment schedule
         state.paymentScheduleData.clear();
         for (var installment in result.installments) {
@@ -629,7 +719,9 @@ class _InvoicePageState extends State<InvoicePage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'تم اختيار الفاتورة الأصلية: ${result.invoiceNumber}',
+              trParams('تم اختيار الفاتورة الأصلية: {p1}', {
+                'p1': result.invoiceNumber,
+              }),
             ),
             backgroundColor: AppColors.success,
           ),
@@ -658,15 +750,15 @@ class _InvoicePageState extends State<InvoicePage>
   String _getTypeHint(String type) {
     switch (type) {
       case 'بيع':
-        return 'عند حفظ الفاتورة، سيتم خصم الكميات من المخزون';
+        return tr('عند حفظ الفاتورة، سيتم خصم الكميات من المخزون');
       case 'شراء':
-        return 'عند حفظ الفاتورة، سيتم إضافة الكميات إلى المخزون';
+        return tr('عند حفظ الفاتورة، سيتم إضافة الكميات إلى المخزون');
       case 'مرتجع':
-        return 'سيتم إعادة الكميات إلى المخزون عند الحفظ';
+        return tr('سيتم إعادة الكميات إلى المخزون عند الحفظ');
       case 'صيانة':
-        return 'إضافة بنود الصيانة يدوياً';
+        return tr('إضافة بنود الصيانة يدوياً');
       case 'عرض سعر':
-        return 'عرض سعر - لا يؤثر على المخزون';
+        return tr('عرض سعر - لا يؤثر على المخزون');
       default:
         return '';
     }
@@ -684,16 +776,16 @@ class _InvoicePageState extends State<InvoicePage>
         if (didPop) return;
 
         state.loading = false;
-        nameController.clear();
-        addressController.clear();
-        phoneController.clear();
-        notesController.clear();
-        taxController.text = '0';
-        discountController.text = '0';
+        state.nameController.clear();
+        state.addressController.clear();
+        state.phoneController.clear();
+        state.notesController.clear();
+        state.taxController.text = '0';
+        state.discountController.text = '0';
         widget.itemsSale.clear();
         widget.itemsPurchase.clear();
-        selectedPaymentMethod = 'كاش';
-        returnItems.clear();
+        state.selectedPaymentMethod = 'كاش';
+        state.returnItems.clear();
         context.go('/workspace/${Uri.encodeComponent(widget.groupId)}');
       },
       child: Scaffold(
@@ -701,7 +793,7 @@ class _InvoicePageState extends State<InvoicePage>
         floatingActionButton: !isEditMode
             ? FloatingActionButton.extended(
                 onPressed: () async {
-                  _resetForNewType('بيع');
+                  _resetForNewType(tr('بيع'));
 
                   _selectOriginalInvoice2(false);
                 },
@@ -709,15 +801,15 @@ class _InvoicePageState extends State<InvoicePage>
                 foregroundColor: Colors.white,
                 elevation: 6,
                 icon: const Icon(Icons.receipt_long_rounded),
-                label: const Text(
-                  'فواتيري',
+                label: Text(
+                  tr('فواتيري'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               )
             : null,
         appBar: AppBar(
           title: Text(
-            !isEditMode ? 'تسجيل فاتورة جديدة' : 'تعديل فاتورة',
+            !isEditMode ? tr('تسجيل فاتورة جديدة') : tr('تعديل فاتورة'),
             style: const TextStyle(fontSize: 18),
           ),
           actions: [
@@ -835,8 +927,8 @@ class _InvoicePageState extends State<InvoicePage>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'الفاتورة الأصلية',
+                          Text(
+                            tr('الفاتورة الأصلية'),
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: AppColors.textPrimary,
@@ -860,8 +952,8 @@ class _InvoicePageState extends State<InvoicePage>
                       icon: const Icon(Icons.search, color: Colors.white),
                       label: Text(
                         state.originalInvoiceId == null
-                            ? 'اختيار فاتورة'
-                            : 'تغيير',
+                            ? tr('اختيار فاتورة')
+                            : tr('تغيير'),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
@@ -889,6 +981,7 @@ class _InvoicePageState extends State<InvoicePage>
                   : InvoicePageDesign(
                       type: selectedFilter,
                       groupId: widget.groupId,
+                      invoice: widget.invoice,
                       itemsSale: widget.itemsSale,
                       itemsPurchase: widget.itemsPurchase,
                       name: widget.name,
@@ -917,25 +1010,13 @@ class _InvoicePageState extends State<InvoicePage>
 // ═══ SECTION 5: INVOICE DESIGN (Content Widget) ══════════════════════════════════
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// Global controllers - scoped to file for shared access between widgets
-TextEditingController nameController = TextEditingController();
-TextEditingController addressController = TextEditingController();
-TextEditingController phoneController = TextEditingController();
-TextEditingController notesController = TextEditingController();
-TextEditingController taxController = TextEditingController(text: '0');
-TextEditingController discountController = TextEditingController(text: '0');
-String? selectedPaymentMethod = 'كاش';
-List<Map> returnItems = [];
-String returnType = '';
-
-// For maintenance items (manual entry)
-List<Map<String, dynamic>> maintenanceItems = [];
-TextEditingController maintenanceDescController = TextEditingController();
-TextEditingController maintenancePriceController = TextEditingController();
+// Form controllers are owned by InvoiceState.
+// Mutable form data is owned by InvoiceState.
 
 class InvoicePageDesign extends StatefulWidget {
   final String type;
   final String groupId;
+  final Invoice? invoice;
   final List<Map> itemsSale;
   final List<Map> itemsPurchase;
   final String name;
@@ -956,6 +1037,7 @@ class InvoicePageDesign extends StatefulWidget {
     super.key,
     required this.type,
     required this.groupId,
+    this.invoice,
     required this.itemsSale,
     required this.name,
     required this.phone,
@@ -980,22 +1062,25 @@ class InvoicePageDesign extends StatefulWidget {
 class _InvoicePageDesignState extends State<InvoicePageDesign> {
   final List<String> paymentMethods = ['كاش', 'آجل', 'تقسيط'];
   late double netTotal = 0.0;
+  InvoiceState get state => widget.state;
 
   @override
   void initState() {
     super.initState();
     // Initialize controllers with customer data if coming from customers list
     if (widget.isFromConstCustomers || widget.isFromStore) {
-      nameController.text = widget.name;
-      phoneController.text = widget.phone;
-      addressController.text = widget.address;
+      state.nameController.text = widget.name;
+      state.phoneController.text = widget.phone;
+      state.addressController.text = widget.address;
     }
-    selectedPaymentMethod = 'كاش';
+    state.selectedPaymentMethod = 'كاش';
     // Initialize tax/discount from settings
-    taxController.text = !widget.state.showTax ? '0' : taxController.text;
-    discountController.text = !widget.state.showDiscount
+    state.taxController.text = !widget.state.showTax
         ? '0'
-        : discountController.text;
+        : state.taxController.text;
+    state.discountController.text = !widget.state.showDiscount
+        ? '0'
+        : state.discountController.text;
 
     // Trigger initial calculation
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1005,6 +1090,10 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
   @override
   void dispose() {
+    state.installmentRateController.clear();
+    state.downPaymentController.clear();
+    state.numberOfInstallmentsController.clear();
+    state.installmentPeriodController.clear();
     // Note: Global controllers are NOT disposed here to preserve state across rebuilds
     // They are reset in WillPopScope when leaving the page
     super.dispose();
@@ -1014,13 +1103,13 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
   List<Map> get _currentItems {
     switch (widget.type) {
       case 'صيانة':
-        return maintenanceItems;
+        return state.maintenanceItems;
       case 'شراء':
         return widget.itemsPurchase;
       case 'بيع':
         return widget.itemsSale;
       case 'مرتجع':
-        return returnItems;
+        return state.returnItems;
       case 'عرض سعر':
       default:
         return widget.itemsSale;
@@ -1113,12 +1202,13 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           context: context,
           dismissOnTouchOutside: false,
           dialogType: DialogType.warning,
-          title: 'حد أقصى لعدد الفواتير',
+          title: tr('حد أقصى لعدد الفواتير'),
           desc: uid == creatorId
-              ? 'لقد وصلت إلى الحد الأقصى لعدد الفواتير في هذا الشهر. '
-                    'يرجى ترقية الخطة للمتابعة.'
-              : 'لقد وصلت إلى الحد الأقصى لعدد الفواتير في هذا الشهر. ',
-          btnOkText: uid == creatorId ? 'ترقية الباقة' : 'حسنا',
+              ? tr(
+                  'لقد وصلت إلى الحد الأقصى لعدد الفواتير في هذا الشهر. يرجى ترقية الخطة للمتابعة.',
+                )
+              : tr('لقد وصلت إلى الحد الأقصى لعدد الفواتير في هذا الشهر.'),
+          btnOkText: uid == creatorId ? tr('ترقية الباقة') : tr('حسنا'),
           btnOkOnPress: uid == creatorId
               ? () async {
                   if (!mounted) return;
@@ -1141,8 +1231,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر التحقق من حد الفواتير. حاول مرة أخرى.'),
+          SnackBar(
+            content: Text(tr('تعذر التحقق من حد الفواتير. حاول مرة أخرى.')),
           ),
         );
       }
@@ -1160,7 +1250,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
       switch (widget.type) {
         case 'صيانة':
-          sum = maintenanceItems.fold(
+          sum = state.maintenanceItems.fold(
             0.0,
             (sum, item) =>
                 sum + ((item['price'] ?? 0) * (item['quantity'] ?? 1)),
@@ -1182,7 +1272,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           );
           break;
         case 'مرتجع':
-          sum = returnItems.fold(
+          sum = state.returnItems.fold(
             0.0,
             (sum, item) =>
                 sum + ((item['price'] ?? 0) * (item['quantity'] ?? 0).abs()),
@@ -1193,22 +1283,54 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
       widget.state.priceSumItems = sum;
 
-      final discountPercent = double.tryParse(discountController.text) ?? 0;
+      final discountPercent =
+          double.tryParse(state.discountController.text) ?? 0;
       widget.state.discountValue =
           widget.state.priceSumItems * discountPercent / 100;
 
-      final taxPercent = double.tryParse(taxController.text) ?? 0;
+      final taxPercent = double.tryParse(state.taxController.text) ?? 0;
       widget.state.taxValue =
           (widget.state.priceSumItems - widget.state.discountValue) *
           taxPercent /
           100;
 
-      widget.state.total = double.parse(
+      final baseTotal = double.parse(
         (widget.state.priceSumItems +
                 widget.state.taxValue -
                 widget.state.discountValue)
             .toStringAsFixed(2),
       );
+      final installmentRate = state.selectedPaymentMethod == 'كاش'
+          ? 0.0
+          : (double.tryParse(state.installmentRateController.text) ?? 0.0)
+                .clamp(0.0, 200.0)
+                .toDouble();
+      final downPaymentAmount = state.selectedPaymentMethod == 'تقسيط'
+          ? (double.tryParse(state.downPaymentController.text) ?? 0.0)
+                .clamp(0.0, baseTotal)
+                .toDouble()
+          : 0.0;
+      // الزيادة تُطبق على الجزء الذي سيتم تقسيطه فقط، وليس على الدفعة المقدمة.
+      final installmentPrincipal = double.parse(
+        (baseTotal - downPaymentAmount).toStringAsFixed(2),
+      );
+      final installmentFee = state.selectedPaymentMethod == 'كاش'
+          ? 0.0
+          : double.parse(
+              (installmentPrincipal * installmentRate / 100).toStringAsFixed(2),
+            );
+      final finalTotal = double.parse(
+        (baseTotal + installmentFee).toStringAsFixed(2),
+      );
+      widget.state.baseTotal = baseTotal;
+      widget.state.installmentRate = installmentRate;
+      widget.state.installmentFee = installmentFee;
+      widget.state.downPaymentAmount = downPaymentAmount;
+      widget.state.downPaymentPercent = baseTotal > 0
+          ? (downPaymentAmount / baseTotal) * 100
+          : 0.0;
+      widget.state.finalTotal = finalTotal;
+      widget.state.total = finalTotal;
       setState(() {
         netTotal = double.parse(
           (widget.totalBeforeReturn -
@@ -1263,8 +1385,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'إلغاء',
+            child: Text(
+              tr('إلغاء'),
               style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
@@ -1274,7 +1396,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               onSave();
               Navigator.pop(context);
             },
-            child: const Text('حفظ'),
+            child: Text(tr('حفظ')),
           ),
         ],
       ),
@@ -1287,42 +1409,41 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
+        title: Row(
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.danger),
             SizedBox(width: 8),
-            Text('تأكيد'),
+            Text(tr('تأكيد')),
           ],
         ),
-        content: const Text(
-          'هل أنت متأكد من إعادة تعيين جميع بيانات الفاتورة؟',
-        ),
+        content: Text(tr('هل أنت متأكد من إعادة تعيين جميع بيانات الفاتورة؟')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
               setState(() {
                 widget.state.resetPaymentSchedule();
-                maintenanceItems.clear();
+                state.maintenanceItems.clear();
               });
-              nameController.clear();
-              addressController.clear();
-              phoneController.clear();
-              notesController.clear();
-              taxController.text = widget.state.showTax ? '0' : '0';
-              discountController.text = '0';
+              state.nameController.clear();
+              state.addressController.clear();
+              state.phoneController.clear();
+              state.notesController.clear();
+              state.taxController.text = widget.state.showTax ? '0' : '0';
+              state.discountController.text = '0';
               widget.itemsSale.clear();
               widget.itemsPurchase.clear();
-              selectedPaymentMethod = 'كاش';
-              returnItems.clear();
+              state.selectedPaymentMethod = 'كاش';
+              _resetInstallmentInputs();
+              state.returnItems.clear();
               _calculateTotals();
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
-            child: const Text('موافق', style: TextStyle(color: Colors.white)),
+            child: Text(tr('موافق'), style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -1348,13 +1469,16 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
   }
 
   /// Build invoice data map for Firestore
-  Map<String, dynamic> buildInvoiceData(String? reInvoiceId) {
+  Map<String, dynamic> buildInvoiceData(
+    String? reInvoiceId, {
+    required String invoiceNumber,
+  }) {
     final List<Map<String, dynamic>> items = [];
 
     switch (widget.type) {
       case 'صيانة':
         items.addAll(
-          maintenanceItems.map(
+          state.maintenanceItems.map(
             (item) => {
               "name": item['name'],
               "quantity": double.tryParse(item['quantity'].toString()) ?? 1,
@@ -1374,6 +1498,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               "quantity": double.tryParse(item['quantity'].toString()) ?? 1,
               "price": item['price'] ?? 0,
               "total": (item['quantity'] ?? 1) * (item['price'] ?? 0),
+              // [إصلاح M1] تكلفة الشراء على السطر — أساس المتوسط المرجّح
+              // وتثبيت unitCost على الفاتورة وقت الحفظ
+              "cost": item['cost'] ?? item['coast'] ?? 0.0,
               'itemId': item['id'] ?? '',
             },
           ),
@@ -1395,7 +1522,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         break;
       case 'مرتجع':
         items.addAll(
-          returnItems.map(
+          state.returnItems.map(
             (item) => {
               "name": item['name'],
               "quantity": double.tryParse(item['quantity'].toString()) ?? 1,
@@ -1440,40 +1567,56 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       'showDiscount': widget.state.showDiscount,
       "customer": {
         "id": widget.customerId,
-        "name": nameController.text.isNotEmpty ? nameController.text : null,
-        "phone": phoneController.text.isNotEmpty ? phoneController.text : null,
-        "address": addressController.text.isNotEmpty
-            ? addressController.text
+        "name": state.nameController.text.isNotEmpty
+            ? state.nameController.text
+            : null,
+        "phone": state.phoneController.text.isNotEmpty
+            ? state.phoneController.text
+            : null,
+        "address": state.addressController.text.isNotEmpty
+            ? state.addressController.text
             : null,
       },
       "items": items,
       "summary": {
         "subTotal": widget.state.priceSumItems,
-        "discountPercent": double.tryParse(discountController.text) ?? 0,
+        "discountPercent": double.tryParse(state.discountController.text) ?? 0,
         "discountValue": widget.state.discountValue,
-        "taxPercent": double.tryParse(taxController.text) ?? 0,
+        "taxPercent": double.tryParse(state.taxController.text) ?? 0,
         "taxValue": widget.state.taxValue,
-        "total": widget.state.total,
+        // الإجمالي المحاسبي قبل زيادة التقسيط؛ تستخدمه تقارير الأرباح.
+        "total": widget.state.baseTotal,
       },
-      "notes": notesController.text.isNotEmpty ? notesController.text : null,
+      "notes": state.notesController.text.isNotEmpty
+          ? state.notesController.text
+          : null,
       "date": widget.state.selectedDate.toIso8601String(),
-      "invoiceNumber": widget.type != 'مرتجع'
-          ? "${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber + 1}"
-          : 'return-${widget.state.originalInvoiceNumber ?? ''}',
+      "invoiceNumber": invoiceNumber,
       "createdAt": Timestamp.fromDate(DateTime.now()),
-      'paymentMethod': selectedPaymentMethod,
-      'isPaid': selectedPaymentMethod == 'كاش' ? true : false,
-      'isPending': selectedPaymentMethod == 'كاش' ? false : true,
+      'paymentMethod': state.selectedPaymentMethod,
+      'baseTotal': widget.state.baseTotal,
+      'installmentRate': widget.state.installmentRate,
+      'installmentFee': widget.state.installmentFee,
+      'finalTotal': widget.state.finalTotal,
+      'downPaymentPercent': widget.state.downPaymentPercent,
+      'downPaymentAmount': widget.state.downPaymentAmount,
+      'downPaymentValue': widget.state.downPaymentValue,
+      'remainingAmount': widget.state.remainingAmount,
+      'numberOfInstallments': widget.state.numberOfInstallments,
+      'installmentPeriodDays': widget.state.installmentPeriodDays,
+      'isPaid': state.selectedPaymentMethod == 'كاش' ? true : false,
+      'isPending': state.selectedPaymentMethod == 'كاش' ? false : true,
       'isDelayed': false,
       'thereIsReturn': false,
       if (widget.type == 'مرتجع') ...{
         'originalInvoiceId': widget.state.originalInvoiceId,
         'originalInvoiceNumber': widget.state.originalInvoiceNumber,
-        'returnType': 'مرتجع $returnType',
+        'type': 'مرتجع ${state.returnType}',
         'returnSummary': {
           'totalBeforeReturn': widget.totalBeforeReturn,
           'totalPaidInstallments': widget.totalPaidInstallments,
-          "total": widget.state.total,
+          // قيمة المرتجع المحاسبية قبل أي زيادة تمويلية.
+          "total": widget.state.baseTotal,
           'netTotal': netTotal,
         },
       },
@@ -1483,110 +1626,342 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
   late String reInvoiceId = '';
 
-  /// Save invoice to Firestore and update stock
+  /// Saves the invoice, counter, stock, movements and return link atomically.
+  /// The transaction prevents duplicate invoice numbers and concurrent returns.
   Future<void> saveInvoice() async {
     final firestore = FirebaseFirestore.instance;
-
-    final invoiceDocRef = firestore
-        .collection('invoices')
-        .doc(widget.groupId)
-        .collection('items')
-        .doc();
-    final invoiceDocPreRef = firestore.collection('invoices');
+    final invoicesRef = firestore.collection('invoices').doc(widget.groupId);
+    final itemsCollection = invoicesRef.collection('items');
+    final isEditing = widget.isEditMode && widget.invoice?.id != null;
+    final invoiceDocRef = isEditing
+        ? itemsCollection.doc(widget.invoice!.id)
+        : itemsCollection.doc();
     reInvoiceId = invoiceDocRef.id;
 
-    final dataFinal = buildInvoiceData(reInvoiceId);
-
-    // إضافة جدول الدفع
-    if (selectedPaymentMethod != 'كاش') {
-      for (int i = 0; i < widget.state.paymentScheduleData.length; i++) {
-        dataFinal['payment${i + 1}'] = {
-          "type": widget.state.paymentScheduleData[i]['type'],
-          "value": widget.state.paymentScheduleData[i]['value'],
-          "date": (widget.state.paymentScheduleData[i]['date'] as DateTime)
-              .toIso8601String(),
-          "status": widget.state.paymentScheduleData[i]['status'],
-        };
+    // [إصلاح M2 — تقرير المراجعة الثالثة] منع تعديل الكميات/البنود في
+    // فاتورة بيع/شراء محفوظة: عمليات المخزون تُنفّذ عند الإنشاء فقط،
+    // بينما يُعاد كتابة القيد عند التعديل — فأي تعديل كميات يخلق فرقاً
+    // بين المخزون الفعلي وقيمة المخزون في الدفاتر. التعديل المقصود
+    // للكميات: مرتجع، أو إلغاء الفاتورة وإعادة إصدارها. التعديل المسموح
+    // للفاتورة المحفوظة: البيانات النصية (العميل/التاريخ/الملاحظات/طريقة الدفع).
+    if (isEditing && (widget.type == 'بيع' || widget.type == 'شراء')) {
+      final originalQty = <String, double>{};
+      for (final it in widget.invoice!.items) {
+        final id = (it.itemId ?? '').toString();
+        if (id.isEmpty) continue;
+        originalQty[id] = (originalQty[id] ?? 0) + it.quantity.abs();
       }
-      /*  dataFinal['paymentSchedule'] = [
-        for (int i = 0; i < widget.state.paymentScheduleData.length; i++)
-          {
-            "type": widget.state.paymentScheduleData[i]['type'],
-            "value": widget.state.paymentScheduleData[i]['value'],
-            "date": (widget.state.paymentScheduleData[i]['date'] as DateTime)
-                .toIso8601String(),
-            "status": widget.state.paymentScheduleData[i]['status'],
-          },
-      ]; */
+      final currentRows = widget.type == 'شراء'
+          ? widget.itemsPurchase
+          : widget.itemsSale;
+      final currentQty = <String, double>{};
+      for (final it in currentRows) {
+        final id = (it['id'] ?? '').toString();
+        if (id.isEmpty) continue;
+        final qty = ((it['quantity'] as num?)?.toDouble() ?? 0).abs();
+        currentQty[id] = (currentQty[id] ?? 0) + qty;
+      }
+      final sameItems =
+          originalQty.length == currentQty.length &&
+          originalQty.entries.every(
+            (e) => (currentQty[e.key] ?? -1) == e.value,
+          );
+      if (!sameItems) {
+        throw StateError(
+          tr(
+            'لا يمكن تعديل كميات أو بنود فاتورة محفوظة — المخزون وقيدُها الأصلي مرتبطان بالكميات وقت الإصدار. '
+            'استخدم مرتجعاً للإصلاح، أو ألغِ الفاتورة وأعد إصدارها بالكميات الصحيحة.',
+          ),
+        );
+      }
     }
 
-    final batch = firestore.batch();
-
-    // حفظ الفاتورة
-    batch.set(invoiceDocRef, dataFinal);
-    batch.set(invoiceDocPreRef.doc(widget.groupId), {
-      'lastInvoiceNumber': widget.state.lastInvoiceNumber + 1,
-    }, SetOptions(merge: true));
-
-    // تحديث الفاتورة الأصلية لو مرتجع
-    if (widget.type == 'مرتجع') {
-      final originalInvoiceRef = firestore
-          .collection('invoices')
-          .doc(widget.groupId)
-          .collection('items')
-          .doc(widget.state.originalInvoiceId);
-
-      batch.update(originalInvoiceRef, {
-        'thereIsReturn': true,
-        'reInvoiceId': reInvoiceId,
-      });
-    }
-    if (widget.orderId != '') {
-      final ref4 = FirebaseFirestore.instance
-          .collection('store_orders')
-          .doc(widget.groupId)
-          .collection('items')
-          .doc(widget.orderId);
-      batch.update(ref4, {'linkedInvoiceId': reInvoiceId});
-    }
-    // تحديث رقم آخر فاتورة
-    final invoiceMainRef = firestore.collection('invoices').doc(widget.groupId);
-
-    batch.set(invoiceMainRef, {
-      'lastInvoiceNumber': widget.state.lastInvoiceNumber + 1,
-    }, SetOptions(merge: true));
-
-    // تحديث المخزون
-    if (widget.invoiceType.affectsStock &&
-        (widget.type == 'بيع' || widget.type == 'شراء')) {
-      await _updateStock();
-    } else if (widget.type == 'مرتجع') {
-      await _restoreStock();
+    // النظام المحاسبي: التحقق من التفعيل وجلب تكلفة الأصناف (COGS)
+    // قبل المعاملة حتى لا تتأخر كتابة الفاتورة.
+    // [إصلاح P0-1]: أي فشل في جلب التكلفة يُفشل الحفظ — لا يُبتلع —
+    // لأن الفاتورة يجب أن تُرحّل بتكلفة صحيحة أو لا تُحفظ أصلاً.
+    // [إصلاح P1 — تقرير المراجعة الثانية]: منع ترحيل فاتورة بيع فيها
+    // أصناف مخزنية بتكلفة رسمية ناقصة (تُفشل الحفظ برسالة أسماء الأصناف)
+    // — لا COGS ناقصة بعد اليوم.
+    final accountingActive = await AccountingService.isInitializedSafe(
+      widget.groupId,
+    );
+    Map<String, double> itemCosts = const {};
+    ItemCostDetails? itemCostDetails;
+    if (accountingActive) {
+      final draftData = buildInvoiceData(reInvoiceId, invoiceNumber: '');
+      final details = await AccountingService.fetchItemCostDetails(
+        widget.groupId,
+        draftData,
+      );
+      // منع صريح لترحيل بضاعة بتكلفة ناقصة (فشل مبكر برسالة واضحة)
+      AccountingService.assertAllInventoryItemsHaveCosts(draftData, details);
+      itemCosts = details.costs;
+      itemCostDetails = details;
     }
 
-    // تنفيذ كل العمليات مرة واحدة
-    await batch.commit();
+    await firestore.runTransaction((transaction) async {
+      final mainSnapshot = await transaction.get(invoicesRef);
+      final currentNumber =
+          (mainSnapshot.data()?['lastInvoiceNumber'] as num?)?.toInt() ??
+          widget.state.lastInvoiceNumber;
+      final nextNumber = currentNumber + 1;
+      final generatedNumber = isEditing
+          ? widget.invoice!.invoiceNumber
+          : widget.type != 'مرتجع'
+          ? '${_getTitleEnglish(widget.type)}-${DateTime.now().year}-$nextNumber'
+          : 'return-${widget.state.originalInvoiceNumber ?? ''}';
+      widget.state.generatedInvoiceNumber = generatedNumber;
+
+      DocumentSnapshot<Map<String, dynamic>>? originalSnapshot;
+      Map<String, dynamic>? originalData;
+      final returnedById = <String, double>{};
+      final originalRef =
+          widget.type == 'مرتجع' &&
+              widget.state.originalInvoiceId != null &&
+              widget.state.originalInvoiceId!.isNotEmpty
+          ? itemsCollection.doc(widget.state.originalInvoiceId)
+          : null;
+      if (originalRef != null) {
+        originalSnapshot = await transaction.get(originalRef);
+        if (!originalSnapshot.exists) {
+          throw StateError('الفاتورة الأصلية غير موجودة.');
+        }
+        originalData = originalSnapshot.data();
+        // يسمح بمرتجع جزئي؛ يتم التحقق من المتبقي لكل itemId
+        // [حالة قبول 4] عبر دالة نقية مشتركة مع الاختبارات
+        // (validateReturnQuantities في AccountingService).
+
+        final originalItems = (originalData?['items'] as List<dynamic>? ?? [])
+            .whereType<Map>()
+            .map((raw) => Map<String, dynamic>.from(raw))
+            .toList();
+        final previousReturned =
+            originalData?['returnedQuantities'] as Map<String, dynamic>? ?? {};
+        final returnedBefore = <String, double>{};
+        for (final entry in previousReturned.entries) {
+          returnedBefore[entry.key] = (entry.value as num?)?.toDouble() ?? 0.0;
+        }
+        // استدعاء الدالة النقية: ترمي عند تجاوز الكمية المتبقية
+        returnedById.addAll(
+          AccountingService.validateReturnQuantities(
+            originalItems: originalItems,
+            previouslyReturned: returnedBefore,
+            requestedReturns: state.returnItems
+                .map((raw) => Map<String, dynamic>.from(raw))
+                .toList(),
+          ),
+        );
+      }
+
+      // All reads must happen before any transaction.set/update.
+      // [إصلاح M1 — تقرير المراجعة الثالثة] لقطات المخزون تُحفظ هنا
+      // (قراءة داخل المعاملة) وتُمرر لحركة المخزون لحساب المتوسط
+      // المرجّح وتفحص الكميات السالبة عند إلغاء الشراء [إصلاح L1].
+      final stockSnapshots = <String, Map<String, dynamic>>{};
+      if (!isEditing && (widget.type == 'بيع' || widget.type == 'شراء')) {
+        final stockItems = widget.type == 'شراء'
+            ? widget.itemsPurchase
+            : widget.itemsSale;
+        for (final item in stockItems) {
+          final itemId = (item['id'] ?? '').toString();
+          final isNewPurchase =
+              widget.type == 'شراء' && item['isNewlyAdded'] == true;
+          if (itemId.isEmpty && !isNewPurchase) {
+            throw StateError(
+              trParams('الصنف {name} لا يحتوي على معرف مخزون.', {
+                'name': item['name'] ?? '',
+              }),
+            );
+          }
+          if (itemId.isEmpty) continue;
+          final stockRef = firestore
+              .collection('inventory')
+              .doc(widget.groupId)
+              .collection('items')
+              .doc(itemId);
+          final stockSnapshot = await transaction.get(stockRef);
+          if (!stockSnapshot.exists && !isNewPurchase) {
+            throw StateError(
+              trParams('الصنف {name} غير موجود في المخزون.', {
+                'name': item['name'] ?? '',
+              }),
+            );
+          }
+          if (stockSnapshot.exists) {
+            stockSnapshots[itemId] = stockSnapshot.data()!;
+          }
+          final requested = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+          final available =
+              (stockSnapshot.data()?['quantity'] as num?)?.toDouble() ?? 0;
+          if (widget.type == 'بيع' && available < requested) {
+            throw StateError(
+              trParams('الكمية المتاحة من {name} هي {qty} فقط.', {
+                'name': item['name'] ?? '',
+                'qty': available.toStringAsFixed(2),
+              }),
+            );
+          }
+        }
+      }
+      if (!isEditing && widget.type == 'مرتجع') {
+        for (final item in state.returnItems) {
+          final itemId = (item['id'] ?? '').toString();
+          if (itemId.isEmpty) {
+            throw StateError('لا يمكن تنفيذ المرتجع بدون itemId للصنف.');
+          }
+          final stockRef = firestore
+              .collection('inventory')
+              .doc(widget.groupId)
+              .collection('items')
+              .doc(itemId);
+          final stockSnapshot = await transaction.get(stockRef);
+          if (!stockSnapshot.exists) {
+            throw StateError('صنف المرتجع غير موجود في المخزون.');
+          }
+          final requested = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+          final available =
+              (stockSnapshot.data()?['quantity'] as num?)?.toDouble() ?? 0;
+          if (state.returnType == 'شراء' && available < requested) {
+            throw StateError('لا يمكن إرجاع كمية أكبر من المخزون المتاح.');
+          }
+        }
+      }
+
+      final dataFinal = buildInvoiceData(
+        reInvoiceId,
+        invoiceNumber: generatedNumber,
+      );
+      if (state.selectedPaymentMethod != 'كاش') {
+        for (int i = 0; i < widget.state.paymentScheduleData.length; i++) {
+          final payment = widget.state.paymentScheduleData[i];
+          dataFinal['payment${i + 1}'] = {
+            'type': payment['type'],
+            'value': payment['value'],
+            'date': (payment['date'] as DateTime).toIso8601String(),
+            'status': payment['status'],
+          };
+        }
+      }
+
+      // [إصلاح M1 — تقرير المراجعة الثالثة] تثبيت تكلفة الوحدة على
+      // سطر الفاتورة وقت الحفظ (unitCost): فاتورة البيع/المرتجع تخزن
+      // تكلفة الصنف الرسمية الحالية، وفاتورة الشراء تخزن تكلفة الشراء
+      // المدخلة — فلا يتغير COGS التاريخي لاحقاً عند تغير تكلفة الصنف
+      // بالمتوسط المرجح، وتُقرأ computeCogs من السطر أولاً.
+      if (widget.type == 'بيع' ||
+          widget.type == 'مرتجع' ||
+          widget.type == 'شراء') {
+        final invoiceItems = (dataFinal['items'] as List<dynamic>? ?? [])
+            .toList();
+        final itemsWithCost = <Map<String, dynamic>>[];
+        for (final raw in invoiceItems) {
+          final item = Map<String, dynamic>.from(raw as Map);
+          final lineId = (item['itemId'] ?? '').toString();
+          if (widget.type == 'شراء') {
+            final purchaseCost = AccountingService.round2(
+              ((item['cost'] as num?)?.toDouble() ??
+                  (item['coast'] as num?)?.toDouble() ??
+                  0.0),
+            );
+            if (purchaseCost > 0) item['unitCost'] = purchaseCost;
+          } else {
+            final unitCost = itemCosts[lineId];
+            if (unitCost != null && unitCost > 0) {
+              item['unitCost'] = AccountingService.round2(unitCost);
+            }
+          }
+          itemsWithCost.add(item);
+        }
+        dataFinal['items'] = itemsWithCost;
+      }
+
+      // النظام المحاسبي: ترحيل القيد داخل نفس معاملة الفاتورة.
+      // [إصلاح P0-1 — ذرية كاملة]: فشل بناء/كتابة القيد أو كون تاريخ
+      // الفاتورة على فترة مقفلة يُفشل معاملة الفاتورة وحركة المخزون
+      // بالكامل — لا فاتورة بلا قيد بعد اليوم. الفواتير بلا قيد تُكتشف
+      // فقط للبيانات التاريخية القديمة عبر شاشة "فحص الاتساق".
+      //
+      // [إصلاح N2 — تقرير v3 Update]: يجب استدعاء الترحيل **قبل أول
+      // كتابة في المعاملة** — الدالة تقرأ القيد القديم (عند التعديل)
+      // وسجل الإقفالات، والقراءة بعد أي كتابة تُرفض على الويب.
+      if (accountingActive) {
+        await AccountingService.postInvoiceEntryInTransaction(
+          transaction,
+          groupId: widget.groupId,
+          invoiceId: reInvoiceId,
+          invoiceData: dataFinal,
+          itemCosts: itemCosts,
+          itemCostDetails: itemCostDetails,
+        );
+      }
+
+      transaction.set(invoiceDocRef, dataFinal);
+      if (!isEditing) {
+        transaction.set(invoicesRef, {
+          'lastInvoiceNumber': nextNumber,
+        }, SetOptions(merge: true));
+      }
+
+      if (originalRef != null && !isEditing) {
+        transaction.update(originalRef, {
+          'thereIsReturn': true,
+          'returnedQuantities': returnedById,
+          'returnIds': FieldValue.arrayUnion([reInvoiceId]),
+        });
+      }
+      if (widget.orderId != '' && !isEditing) {
+        final orderRef = firestore
+            .collection('store_orders')
+            .doc(widget.groupId)
+            .collection('items')
+            .doc(widget.orderId);
+        transaction.update(orderRef, {'linkedInvoiceId': reInvoiceId});
+      }
+
+      if (!isEditing && (widget.type == 'بيع' || widget.type == 'شراء')) {
+        _queueStockOperations(
+          transaction,
+          firestore,
+          generatedNumber,
+          stockSnapshots,
+        );
+      } else if (!isEditing && widget.type == 'مرتجع') {
+        _queueReturnStockOperations(transaction, firestore, generatedNumber);
+      }
+      if (!isEditing) widget.state.lastInvoiceNumber = nextNumber;
+    });
   }
 
-  /// Update stock for sale/purchase invoices
-  Future<void> _updateStock() async {
+  /// حركة المخزون داخل معاملة الفاتورة.
+  ///
+  /// [إصلاح M1 — تقرير المراجعة الثالثة] فاتورة الشراء لصنف موجود
+  /// **تُحدّث تكلفة الصنف بمتوسط مرجح متحرك** داخل المعاملة نفسها:
+  ///   التكلفة الجديدة = (الكمية القديمة × التكلفة القديمة + كمية الشراء × تكلفة الشراء) ÷ الكمية الكلية
+  /// — بدل ترك التكلفة ثابتة مهما تغيرت أسعار الشراء، فتنحرف تكلفة
+  /// المبيعات وهامش الربح. الأصناف الجديدة تُنشأ بتكلفة الشراء المدخلة.
+  /// [stockSnapshots] بيانات الصنف المقروءة داخل المعاملة في خطوة
+  /// التحقق أعلاه (لا قراءات جديدة بعد الكتابات).
+  void _queueStockOperations(
+    Transaction transaction,
+    FirebaseFirestore firestore,
+    String invoiceNumber,
+    Map<String, Map<String, dynamic>> stockSnapshots,
+  ) {
     final items = widget.type == 'شراء'
         ? widget.itemsPurchase
         : widget.itemsSale;
-    final batch = FirebaseFirestore.instance.batch();
-
-    for (var item in items) {
-      final itemId = item['id'] as String?;
-      if (itemId == null || itemId.isEmpty) continue;
-
-      final ref = FirebaseFirestore.instance
+    for (final item in items) {
+      final itemId = (item['id'] ?? '').toString();
+      if (itemId.isEmpty) continue;
+      final ref = firestore
           .collection('inventory')
           .doc(widget.groupId)
           .collection('items')
           .doc(itemId);
-
+      final quantity = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
       if (widget.type == 'شراء' && item['isNewlyAdded'] == true) {
-        batch.set(ref, {
+        transaction.set(ref, {
           'name': item['name'] ?? '',
           'sku': item['sku'] ?? '',
           'unit': item['unit'] ?? '',
@@ -1595,88 +1970,97 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           'createdAt': FieldValue.serverTimestamp(),
           'deleted': false,
           'price': item['price'] ?? 0.0,
-          'coast': item['coast'] ?? 0.0,
+          'cost':
+              item['cost'] ??
+              item['coast'] ??
+              0.0, // [إصلاح P1-7] التكلفة الرسمية
+          'coast':
+              item['coast'] ?? item['cost'] ?? 0.0, // توافق مع الحقل القديم
           'isInStore': false,
-          'imagesList': [],
-          'quantity': FieldValue.increment(item['quantity']),
+          'quantity': FieldValue.increment(quantity),
           'isNewlyAdded': false,
         }, SetOptions(merge: true));
-      } else if (widget.type == 'شراء' && item['isNewlyAdded'] == false) {
-        print(
-          'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyrrrrrrrrrrrrrrrrrrrrrrrrrrrr',
-        );
-        batch.update(ref, {'quantity': FieldValue.increment(item['quantity'])});
-      } else if (widget.type == 'بيع') {
-        batch.update(ref, {
-          'quantity': FieldValue.increment(-item['quantity']),
-        });
+      } else if (widget.type == 'شراء') {
+        // [إصلاح M1] متوسط مرجح متحرك لتكلفة الصنف بعد الشراء
+        final snapshot = stockSnapshots[itemId] ?? const {};
+        final oldQty = (snapshot['quantity'] as num?)?.toDouble() ?? 0.0;
+        final oldCost =
+            (snapshot['cost'] as num?)?.toDouble() ??
+            (snapshot['coast'] as num?)?.toDouble() ??
+            0.0;
+        final purchaseCost =
+            (item['cost'] as num?)?.toDouble() ??
+            (item['coast'] as num?)?.toDouble() ??
+            0.0;
+        final totalQty = oldQty + quantity;
+        if (totalQty > 0 && purchaseCost > 0) {
+          final weightedCost = AccountingService.round2(
+            ((oldQty * oldCost) + (quantity * purchaseCost)) / totalQty,
+          );
+          transaction.update(ref, {
+            'quantity': FieldValue.increment(quantity),
+            'cost': weightedCost, // المتوسط المرجح الجديد
+            'coast': weightedCost, // توافق مع الحقل القديم
+          });
+        } else {
+          transaction.update(ref, {'quantity': FieldValue.increment(quantity)});
+        }
+      } else {
+        transaction.update(ref, {'quantity': FieldValue.increment(-quantity)});
       }
-      final ref2 = ref.collection('movements').doc();
-      batch.set(ref2, {
+      transaction.set(ref.collection('movements').doc(), {
         'type': widget.type == 'شراء' ? 'in' : 'out',
-        'qty': item['quantity'],
+        'qty': quantity,
         'unit': item['unit'] ?? 'unit',
         'note': widget.type == 'شراء'
-            ? 'تمت الإضافة عن طريق فاتورة الشراء رقم ${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber + 1}'
-            : 'تم الصرف عن طريق فاتورة البيع رقم ${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber + 1}',
+            ? trParams('تمت الإضافة عن طريق فاتورة الشراء رقم {p1}', {
+                'p1': invoiceNumber,
+              })
+            : 'تم الصرف عن طريق فاتورة البيع رقم $invoiceNumber',
         'createdBy': widget.invoiceCreatorName,
         'createdAt': FieldValue.serverTimestamp(),
         'invoiceId': reInvoiceId,
       });
     }
-
-    await batch.commit();
   }
 
-  /// Restore stock for return invoices - FIX: Uses returnItems instead of itemsSale
-  Future<void> _restoreStock() async {
-    final batch = FirebaseFirestore.instance.batch();
-
-    // FIX: Use returnItems instead of widget.itemsSale
-    for (var item in returnItems) {
-      final itemId = item['id'] as String?;
-      if (itemId == null || itemId.isEmpty) continue;
-
-      final ref = FirebaseFirestore.instance
+  void _queueReturnStockOperations(
+    Transaction transaction,
+    FirebaseFirestore firestore,
+    String invoiceNumber,
+  ) {
+    for (final item in state.returnItems) {
+      final itemId = (item['id'] ?? '').toString();
+      if (itemId.isEmpty) continue;
+      final ref = firestore
           .collection('inventory')
           .doc(widget.groupId)
           .collection('items')
           .doc(itemId);
-      final ref2 = ref.collection('movements').doc();
-      batch.set(ref2, {
-        'type': returnType == 'شراء' ? 'out' : 'in',
-        'qty': item['quantity'],
+      final quantity = ((item['quantity'] as num?)?.toDouble() ?? 0).abs();
+      final delta = state.returnType == 'شراء' ? -quantity : quantity;
+      transaction.update(ref, {'quantity': FieldValue.increment(delta)});
+      transaction.set(ref.collection('movements').doc(), {
+        'type': state.returnType == 'شراء' ? 'out' : 'in',
+        'qty': quantity,
         'unit': item['unit'] ?? 'unit',
-        'note': returnType == 'شراء'
-            ? 'تم ارجاع الكمية المشتراة عن طريق فاتورة مرتجع رقم return-${widget.state.originalInvoiceNumber}'
-            : 'تم ارجاع الكمية المباعة عن طريق فاتورة مرتجع رقم return-${widget.state.originalInvoiceNumber}',
-        'createdBy': 'currentUser',
+        'note': 'تم تنفيذ المرتجع رقم $invoiceNumber',
+        'createdBy': widget.invoiceCreatorName,
         'createdAt': FieldValue.serverTimestamp(),
+        'invoiceId': reInvoiceId,
       });
-      final doc = await ref.get();
-      if (doc.exists) {
-        final currentQty = (doc.data()?['quantity'] ?? 0) as num;
-        final returnedQty = (item['quantity'] ?? 0).abs();
-        if (returnType == 'بيع') {
-          batch.update(ref, {'quantity': currentQty + returnedQty});
-        } else if (returnType == 'شراء') {
-          batch.update(ref, {'quantity': currentQty - returnedQty});
-        }
-      }
     }
-
-    await batch.commit();
   }
 
   /// Get customer label based on invoice type
   String _getCustomerLabel() {
     switch (widget.type) {
       case 'شراء':
-        return 'اسم المورد';
+        return tr('اسم المورد');
       case 'صيانة':
-        return 'اسم العميل';
+        return tr('اسم العميل');
       default:
-        return 'اسم العميل';
+        return tr('اسم العميل');
     }
   }
 
@@ -1686,18 +2070,18 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'إضافة بند صيانة',
+        title: Text(
+          tr('إضافة بند صيانة'),
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: maintenanceDescController,
+              controller: state.maintenanceDescController,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                labelText: 'وصف البند',
+                labelText: tr('وصف البند'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -1705,11 +2089,11 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: maintenancePriceController,
+              controller: state.maintenancePriceController,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                labelText: 'السعر',
+                labelText: tr('السعر'),
                 // suffixText: 'ج.م',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -1721,27 +2105,30 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
-              if (maintenanceDescController.text.isNotEmpty &&
-                  maintenancePriceController.text.isNotEmpty) {
+              if (state.maintenanceDescController.text.isNotEmpty &&
+                  state.maintenancePriceController.text.isNotEmpty) {
                 setState(() {
-                  maintenanceItems.add({
-                    'name': maintenanceDescController.text,
+                  state.maintenanceItems.add({
+                    'name': state.maintenanceDescController.text,
                     'price':
-                        double.tryParse(maintenancePriceController.text) ?? 0,
+                        double.tryParse(
+                          state.maintenancePriceController.text,
+                        ) ??
+                        0,
                     'quantity': 1,
                   });
-                  maintenanceDescController.clear();
-                  maintenancePriceController.clear();
+                  state.maintenanceDescController.clear();
+                  state.maintenancePriceController.clear();
                   _calculateTotals();
                 });
                 Navigator.pop(context);
               }
             },
-            child: const Text('إضافة'),
+            child: Text(tr('إضافة')),
           ),
         ],
       ),
@@ -1758,8 +2145,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'إضافة صنف يدوي',
+        title: Text(
+          tr('إضافة صنف يدوي'),
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         content: Column(
@@ -1769,7 +2156,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               controller: nameCtrl,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                labelText: 'اسم الصنف',
+                labelText: tr('اسم الصنف'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -1781,7 +2168,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               keyboardType: TextInputType.number,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                labelText: 'السعر',
+                labelText: tr('السعر'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -1793,7 +2180,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               keyboardType: TextInputType.number,
               textAlign: TextAlign.right,
               decoration: InputDecoration(
-                labelText: 'الكمية',
+                labelText: tr('الكمية'),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -1804,7 +2191,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () {
@@ -1821,7 +2208,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                 Navigator.pop(context);
               }
             },
-            child: const Text('إضافة'),
+            child: Text(tr('إضافة')),
           ),
         ],
       ),
@@ -1838,7 +2225,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             ),
           )
         : Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: LocaleController.instance.direction,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(8),
               child: Column(
@@ -1866,8 +2253,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                               widget.type == 'مرتجع')
                             _buildPaymentMethod(),
 
-                          if ((selectedPaymentMethod == 'آجل' ||
-                                  selectedPaymentMethod == 'تقسيط') &&
+                          if ((state.selectedPaymentMethod == 'آجل' ||
+                                  state.selectedPaymentMethod == 'تقسيط') &&
                               widget.type != 'عرض سعر') ...[
                             _buildDuePaymentsSection(),
                             const SizedBox(height: 20),
@@ -1934,7 +2321,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         IconButton(
           onPressed: _resetInvoice,
           icon: const Icon(Icons.refresh, color: AppColors.danger),
-          tooltip: 'إعادة تعيين',
+          tooltip: tr('إعادة تعيين'),
         ),
       ],
     );
@@ -1957,7 +2344,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           Expanded(
             child: _buildInfoItem(
               icon: Icons.calendar_today_outlined,
-              label: 'التاريخ',
+              label: tr('التاريخ'),
               value: formattedDate,
               onTap: () async {
                 final picked = await showDatePicker(
@@ -1989,7 +2376,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           Expanded(
             child: _buildInfoItem(
               icon: Icons.numbers_outlined,
-              label: 'رقم الفاتورة',
+              label: tr('رقم الفاتورة'),
               value: '${widget.state.lastInvoiceNumber + 1}',
             ),
           ),
@@ -2044,8 +2431,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'طريقة الدفع',
+        Text(
+          tr('طريقة الدفع'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -2060,12 +2447,13 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           ),
           child: Row(
             children: paymentMethods.map((method) {
-              final isSelected = selectedPaymentMethod == method;
+              final isSelected = state.selectedPaymentMethod == method;
               return Expanded(
                 child: InkWell(
                   onTap: () => setState(() {
                     widget.state.resetPaymentSchedule();
-                    selectedPaymentMethod = method;
+                    _resetInstallmentInputs();
+                    state.selectedPaymentMethod = method;
                     // Reset payment schedule for new method
                     widget.state.paymentScheduleData = [
                       {
@@ -2077,9 +2465,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                         "status": "تم",
                       },
                       {
-                        "type": selectedPaymentMethod == 'آجل'
-                            ? "مستحق"
-                            : 'قسط 1',
+                        "type": state.selectedPaymentMethod == 'آجل'
+                            ? tr('مستحق')
+                            : tr('قسط 1'),
                         "value": 0.0,
                         "valuePicked": false,
                         "date": DateTime.now().add(const Duration(days: 30)),
@@ -2156,27 +2544,27 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                   );
                 },
                 icon: const Icon(Icons.people_outline, size: 18),
-                label: const Text('اختيار من القائمة'),
+                label: Text(tr('اختيار من القائمة')),
               ),
           ],
         ),
         const SizedBox(height: 12),
         _buildTextField(
-          controller: nameController,
-          label: 'الاسم',
+          controller: state.nameController,
+          label: tr('الاسم'),
           icon: Icons.person_outline,
         ),
         const SizedBox(height: 12),
         _buildTextField(
-          controller: phoneController,
-          label: 'رقم الهاتف',
+          controller: state.phoneController,
+          label: tr('رقم الهاتف'),
           icon: Icons.phone_outlined,
           keyboardType: TextInputType.phone,
         ),
         const SizedBox(height: 12),
         _buildTextField(
-          controller: addressController,
-          label: 'العنوان',
+          controller: state.addressController,
+          label: tr('العنوان'),
           icon: Icons.location_on_outlined,
         ),
       ],
@@ -2214,10 +2602,10 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           children: [
             Text(
               isMaintenance
-                  ? 'بنود الصيانة'
+                  ? tr('بنود الصيانة')
                   : widget.type == 'مرتجع'
-                  ? 'الأصناف المرتجعة'
-                  : 'الأصناف',
+                  ? tr('الأصناف المرتجعة')
+                  : tr('الأصناف'),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -2238,7 +2626,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         ),
         if (items.isNotEmpty)
           Text(
-            'اسحب لليمين لحذف البند',
+            tr('اسحب لليمين لحذف البند'),
             style: const TextStyle(
               color: Color.fromARGB(255, 129, 36, 52),
               fontSize: 12,
@@ -2275,7 +2663,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             ),
             const SizedBox(height: 12),
             Text(
-              isMaintenance ? 'لا توجد بنود صيانة' : 'لا توجد أصناف',
+              isMaintenance ? tr('لا توجد بنود صيانة') : tr('لا توجد أصناف'),
               style: const TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 15,
@@ -2283,7 +2671,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             ),
             const SizedBox(height: 4),
             Text(
-              isMaintenance ? 'أضف بنود الصيانة' : 'أضف أصناف من المخزن',
+              isMaintenance
+                  ? tr('أضف بنود الصيانة')
+                  : tr('أضف أصناف من المخزن'),
               style: const TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 13,
@@ -2308,10 +2698,22 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         final total = quantity * price;
         final bool isReturn =
             item['isReturn'] == true || (item['quantity'] ?? 0) < 0;
+        // [إصلاح M2] بنود فاتورة بيع/شراء محفوظة لا تُحذف ولا تُعدّل —
+        // كمياتها مرتبطة بحركة المخزون وقيودها الأصلي
+        final bool lockItemRows =
+            widget.isEditMode &&
+            widget.invoice?.id != null &&
+            !isMaintenance &&
+            (widget.type == 'بيع' || widget.type == 'شراء') &&
+            (item['id'] ?? '').toString().isNotEmpty;
 
         return Dismissible(
-          key: Key(item['id']?.toString() ?? '$index'),
-          direction: DismissDirection.endToStart,
+          key: ValueKey(
+            '${widget.type}_${item['id'] ?? 'manual'}_${index}_${item.hashCode}',
+          ),
+          direction: lockItemRows
+              ? DismissDirection.none
+              : DismissDirection.endToStart,
           background: Container(
             color: AppColors.danger,
             alignment: Alignment.centerLeft,
@@ -2321,11 +2723,11 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           onDismissed: (_) {
             setState(() {
               if (isMaintenance) {
-                maintenanceItems.removeAt(index);
+                state.maintenanceItems.removeAt(index);
               } else if (widget.type == 'شراء') {
                 widget.itemsPurchase.removeAt(index);
               } else if (widget.type == 'مرتجع') {
-                returnItems.removeAt(index);
+                state.returnItems.removeAt(index);
               } else {
                 widget.itemsSale.removeAt(index);
               }
@@ -2360,7 +2762,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item['name'] ?? 'بند غير معروف',
+                        item['name'] ?? tr('بند غير معروف'),
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 14,
@@ -2394,11 +2796,49 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
   }
 
   Widget _buildAddItemButton(bool isMaintenance, bool isQuote) {
+    // [إصلاح M2 — تقرير المراجعة الثالثة] لا إضافة بنود جديدة لفاتورة
+    // بيع/شراء محفوظة — إضافة/حذف بنود يغيّر الكميات المرتبطة بالمخزون
+    // والقيد الأصلي. التصحيح بمرتجع أو إلغاء وإعادة إصدار.
+    if (widget.isEditMode &&
+        widget.invoice?.id != null &&
+        !isMaintenance &&
+        (widget.type == 'بيع' || widget.type == 'شراء')) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFFBEB),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFF59E0B)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.lock_outline_rounded,
+              color: Color(0xFFB45309),
+              size: 18,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr(
+                  'بنود الفاتورة المحفوظة مُقفلة — لتصحيح الكميات استخدم مرتجعاً أو ألغِ الفاتورة وأعد إصدارها',
+                ),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (isMaintenance) {
       return OutlinedButton.icon(
         onPressed: _addMaintenanceItem,
         icon: const Icon(Icons.add_circle_outline),
-        label: const Text('إضافة بند صيانة'),
+        label: Text(tr('إضافة بند صيانة')),
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(double.infinity, 48),
         ),
@@ -2427,7 +2867,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               );
             },
             icon: const Icon(Icons.warehouse_outlined),
-            label: const Text('اختيار من المخزن'),
+            label: Text(tr('اختيار من المخزن')),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(double.infinity, 48),
             ),
@@ -2436,7 +2876,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           OutlinedButton.icon(
             onPressed: _showManualItemDialog,
             icon: const Icon(Icons.edit_note),
-            label: const Text('إضافة صنف يدوي'),
+            label: Text(tr('إضافة صنف يدوي')),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(double.infinity, 48),
             ),
@@ -2468,9 +2908,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               await AwesomeDialog(
                 dialogType: DialogType.question,
                 context: context,
-                title: 'إضـــافة صنف',
-                btnOkText: 'صنف مخزني',
-                btnCancelText: 'صنف جديد',
+                title: tr('إضـــافة صنف'),
+                btnOkText: tr('صنف مخزني'),
+                btnCancelText: tr('صنف جديد'),
                 btnOkColor: Colors.blueGrey,
                 btnCancelColor: const Color.fromARGB(255, 8, 73, 126),
                 btnOkOnPress: () {
@@ -2510,7 +2950,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             },
       icon: const Icon(Icons.add_circle_outline),
       label: Text(
-        widget.type == 'بيع' ? 'إختيـــار صنف من المخزن' : 'إضـــافة صنف',
+        widget.type == 'بيع'
+            ? tr('إختيـــار صنف من المخزن')
+            : tr('إضـــافة صنف'),
       ),
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(double.infinity, 48),
@@ -2528,20 +2970,20 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       child: Column(
         children: [
           if (widget.state.showDiscount || widget.state.showTax)
-            _buildTotalRow('المجموع الفرعي', widget.state.priceSumItems),
+            _buildTotalRow(tr('المجموع الفرعي'), widget.state.priceSumItems),
           const SizedBox(height: 8),
           if (widget.state.showDiscount)
             _buildEditableTotalRow(
-              label: 'الخصم',
-              controller: discountController,
+              label: tr('الخصم'),
+              controller: state.discountController,
               suffix: '%',
               calculatedValue: widget.state.discountValue,
               color: Colors.redAccent,
               onEdit: () => widget.type != 'مرتجع'
                   ? _showEditDialog(
-                      title: 'تعديل نسبة الخصم',
-                      label: 'نسبة الخصم',
-                      controller: discountController,
+                      title: tr('تعديل نسبة الخصم'),
+                      label: tr('نسبة الخصم'),
+                      controller: state.discountController,
                       keyboardType: TextInputType.number,
                       suffix: '%',
                       onSave: _calculateTotals,
@@ -2551,16 +2993,16 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
           const SizedBox(height: 8),
           if (widget.state.showTax)
             _buildEditableTotalRow(
-              label: 'الضريبة',
-              controller: taxController,
+              label: tr('الضريبة'),
+              controller: state.taxController,
               suffix: '%',
               calculatedValue: widget.state.taxValue,
               color: Colors.black,
               onEdit: () => widget.type != 'مرتجع'
                   ? _showEditDialog(
-                      title: 'تعديل نسبة الضريبة',
-                      label: 'نسبة الضريبة',
-                      controller: taxController,
+                      title: tr('تعديل نسبة الضريبة'),
+                      label: tr('نسبة الضريبة'),
+                      controller: state.taxController,
                       keyboardType: TextInputType.number,
                       suffix: '%',
                       onSave: _calculateTotals,
@@ -2573,7 +3015,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               child: Divider(),
             ),
           _buildTotalRow(
-            'الإجمالي الكلي',
+            tr('الإجمالي الكلي'),
             widget.state.total,
             isTotal: true,
             color: AppColors.primary,
@@ -2637,29 +3079,29 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         TableRow(
           decoration: BoxDecoration(color: Colors.blue.shade50),
           children: [
-            _tableCell('البيان', isHeader: true),
-            _tableCell('القيمة', isHeader: true),
+            _tableCell(tr('البيان'), isHeader: true),
+            _tableCell(tr('القيمة'), isHeader: true),
           ],
         ),
 
         // الإجمالي الأصلي
         TableRow(
           children: [
-            _tableCell('إجمالي الفاتورة الأصلية'),
+            _tableCell(tr('إجمالي الفاتورة الأصلية')),
             _tableCell('${widget.totalBeforeReturn} ', color: Colors.green),
           ],
         ),
         // إجمالي المدفوع في الفاتورة الأصلية
         TableRow(
           children: [
-            _tableCell('إجمالي المدفوع في الفاتورة الأصلية'),
+            _tableCell(tr('إجمالي المدفوع في الفاتورة الأصلية')),
             _tableCell('${widget.totalPaidInstallments} ', color: Colors.red),
           ],
         ),
         // إجمالي المرتجع
         TableRow(
           children: [
-            _tableCell('إجمالي المرتجع'),
+            _tableCell(tr('إجمالي المرتجع')),
             _tableCell('${widget.state.total} ', color: Colors.red),
           ],
         ),
@@ -2668,7 +3110,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         TableRow(
           decoration: BoxDecoration(color: Colors.green.shade50),
           children: [
-            _tableCell('الصافي بعد المرتجع', isBold: true),
+            _tableCell(tr('الصافي بعد المرتجع'), isBold: true),
             _tableCell(
               '$netTotal ',
               isBold: true,
@@ -2762,20 +3204,282 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
     );
   }
 
+  void _resetInstallmentInputs() {
+    state.installmentRateController.text = '0';
+    state.downPaymentController.text = '0';
+    state.numberOfInstallmentsController.text = '1';
+    state.installmentPeriodController.text = '30';
+    widget.state.installmentRate = 0.0;
+    widget.state.downPaymentPercent = 0.0;
+    widget.state.downPaymentAmount = 0.0;
+    widget.state.numberOfInstallments = 1;
+    widget.state.installmentPeriodDays = 30;
+  }
+
+  void _applyPaymentSchedule() {
+    final rate = (double.tryParse(state.installmentRateController.text) ?? 0.0)
+        .clamp(0.0, 200.0)
+        .toDouble();
+    final downAmount =
+        (double.tryParse(state.downPaymentController.text) ?? 0.0)
+            .clamp(0.0, widget.state.baseTotal)
+            .toDouble();
+    final count = (int.tryParse(state.numberOfInstallmentsController.text) ?? 1)
+        .clamp(1, 120)
+        .toInt();
+    final period = (int.tryParse(state.installmentPeriodController.text) ?? 30)
+        .clamp(1, 365)
+        .toInt();
+
+    state.installmentRateController.text = rate.toStringAsFixed(2);
+    state.downPaymentController.text = downAmount.toStringAsFixed(2);
+    state.numberOfInstallmentsController.text = count.toString();
+    state.installmentPeriodController.text = period.toString();
+
+    widget.state.installmentRate = rate.toDouble();
+    widget.state.downPaymentAmount = downAmount;
+    widget.state.downPaymentPercent = widget.state.baseTotal > 0
+        ? (downAmount / widget.state.baseTotal) * 100
+        : 0.0;
+    widget.state.numberOfInstallments = count;
+    widget.state.installmentPeriodDays = period;
+
+    _calculateTotals();
+
+    // الدفع الآجل = دفعة مستحقة واحدة، بينما التقسيط فقط ينشئ عدة أقساط.
+    if (state.selectedPaymentMethod == 'آجل') {
+      widget.state.downPaymentPercent = 0.0;
+      widget.state.downPaymentValue = 0.0;
+      widget.state.remainingAmount = widget.state.total;
+      widget.state.numberOfInstallments = 1;
+      widget.state.paymentScheduleData = [
+        {
+          "type": "مدفوع",
+          "value": 0.0,
+          "valuePicked": true,
+          "date": widget.state.selectedDate,
+          "datePicked": true,
+          "status": "تم",
+        },
+        {
+          "type": "مستحق",
+          "value": widget.state.total,
+          "valuePicked": true,
+          "date": widget.state.selectedDate.add(
+            Duration(days: widget.state.installmentPeriodDays),
+          ),
+          "datePicked": true,
+          "status": "!",
+        },
+      ];
+      widget.state.paymentIndexes = [0, 1];
+      setState(() {});
+      return;
+    }
+
+    final total = widget.state.total;
+    // الدفعة المقدمة تُحسب من الإجمالي الأساسي، ثم تُضاف الزيادة
+    // إلى الرصيد المتبقي فقط.
+    final downValue = downAmount;
+    final remaining = double.parse((total - downValue).toStringAsFixed(2));
+    final each = double.parse((remaining / count).toStringAsFixed(2));
+
+    widget.state.downPaymentValue = downValue;
+    widget.state.remainingAmount = remaining;
+    widget.state.paymentScheduleData = [
+      {
+        "type": "مدفوع",
+        "value": downValue,
+        "valuePicked": true,
+        "date": widget.state.selectedDate,
+        "datePicked": true,
+        "status": "تم",
+      },
+      ...List.generate(count, (index) {
+        final value = index == count - 1
+            ? double.parse((remaining - each * (count - 1)).toStringAsFixed(2))
+            : each;
+        return {
+          "type": "قسط ${index + 1}",
+          "value": value,
+          "valuePicked": true,
+          "date": widget.state.selectedDate.add(
+            Duration(days: period * (index + 1)),
+          ),
+          "datePicked": true,
+          "status": "!",
+        };
+      }),
+    ];
+    widget.state.paymentIndexes = List<int>.generate(
+      widget.state.paymentScheduleData.length,
+      (i) => i,
+    );
+    setState(() {});
+  }
+
+  Widget _buildInstallmentField({
+    required String label,
+    required TextEditingController controller,
+    required String suffix,
+    required TextInputType keyboardType,
+  }) {
+    return Expanded(
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        textAlign: TextAlign.right,
+        decoration: InputDecoration(labelText: label, suffixText: suffix),
+        onTap: () {
+          controller.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: controller.text.length,
+          );
+        },
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+  }
+
+  Widget _buildPaymentCalculationSummary() {
+    final base = widget.state.baseTotal;
+    final fee = widget.state.installmentFee;
+    final total = widget.state.total;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          _paymentSummaryRow(tr('الإجمالي الأساسي'), base),
+          if (widget.state.downPaymentAmount > 0)
+            _paymentSummaryRow(
+              tr('الدفعة المقدمة'),
+              widget.state.downPaymentAmount,
+            ),
+          if (fee > 0) _paymentSummaryRow(tr('قيمة الزيادة'), fee),
+          const Divider(),
+          _paymentSummaryRow(
+            tr('الإجمالي النهائي المطلوب'),
+            total,
+            emphasize: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentSummaryRow(
+    String label,
+    double value, {
+    bool emphasize = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontWeight: emphasize ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+          Text(
+            trParams('{p1} جنيه', {'p1': value.toStringAsFixed(2)}),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: emphasize ? AppColors.primary : AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDuePaymentsSection() {
+    final isInstallment = state.selectedPaymentMethod == 'تقسيط';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'جدولة المدفوعات',
+        Text(
+          tr('جدولة المدفوعات'),
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 12),
+        if (state.selectedPaymentMethod != 'كاش') ...[
+          Row(
+            children: [
+              _buildInstallmentField(
+                label: tr('نسبة الزيادة'),
+                controller: state.installmentRateController,
+                suffix: '%',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+              if (isInstallment) ...[
+                const SizedBox(width: 8),
+                _buildInstallmentField(
+                  label: tr('الدفعة المقدمة'),
+                  controller: state.downPaymentController,
+                  suffix: '',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (isInstallment)
+            Row(
+              children: [
+                _buildInstallmentField(
+                  label: tr('عدد الأقساط'),
+                  controller: state.numberOfInstallmentsController,
+                  suffix: tr('قسط'),
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(width: 8),
+                _buildInstallmentField(
+                  label: tr('مدة القسط'),
+                  controller: state.installmentPeriodController,
+                  suffix: tr('يوم'),
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _applyPaymentSchedule,
+              icon: const Icon(Icons.autorenew_rounded, size: 21),
+              label: Text(tr('تطبيق الإعدادات وإعادة حساب الأقساط')),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 2,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _buildPaymentCalculationSummary(),
+          const SizedBox(height: 12),
+        ],
         CustomPaymentsTable(
           total: widget.type == 'مرتجع' ? netTotal : widget.state.total,
           paymentScheduleData: widget.state.paymentScheduleData,
           paymentIndexes: widget.state.paymentIndexes,
-          paymentMethod: selectedPaymentMethod,
+          paymentMethod: state.selectedPaymentMethod,
           onDataChanged: () => setState(() {}),
         ),
       ],
@@ -2784,11 +3488,11 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
   Widget _buildNotesSection() {
     return TextField(
-      controller: notesController,
+      controller: state.notesController,
       maxLines: 3,
       textAlign: TextAlign.right,
-      decoration: const InputDecoration(
-        labelText: 'ملاحظات',
+      decoration: InputDecoration(
+        labelText: tr('ملاحظات'),
         alignLabelWithHint: true,
         prefixIcon: Padding(
           padding: EdgeInsets.only(bottom: 48),
@@ -2800,10 +3504,10 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
   Widget _buildSaveButton() {
     final bool hasItems = widget.type == 'صيانة'
-        ? maintenanceItems.isNotEmpty
+        ? state.maintenanceItems.isNotEmpty
         : (widget.itemsSale.isNotEmpty ||
               widget.itemsPurchase.isNotEmpty ||
-              returnItems.isNotEmpty);
+              state.returnItems.isNotEmpty);
 
     final bool isValid =
         hasItems &&
@@ -2824,8 +3528,14 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                   }
                   int toCents(double value) => (value * 100).round();
 
+                  // Recalculate the total only. Do not rebuild the schedule here,
+                  // because the user may have edited one or more installments manually.
+                  if (state.selectedPaymentMethod != 'كاش') {
+                    _calculateTotals();
+                  }
+
                   // Validate payment schedule sums
-                  if (selectedPaymentMethod != 'كاش' &&
+                  if (state.selectedPaymentMethod != 'كاش' &&
                       widget.type != 'عرض سعر') {
                     final sum = widget.state.paymentScheduleData.fold<double>(
                       0.0,
@@ -2839,13 +3549,21 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                     final totalInCents = toCents(widget.state.total);
 
                     if (sumInCents != totalInCents) {
+                      final difference = (sum - widget.state.total).abs();
+                      final isOver = sumInCents > totalInCents;
                       AwesomeDialog(
                         context: context,
                         dialogType: DialogType.error,
-                        title: 'خطأ',
-                        desc:
-                            'لا يمكن أن يكون مجموع الأقساط غير مساوي للمجموع الكلي',
-                        btnOkText: 'حسنًا',
+                        title: isOver
+                            ? tr('مجموع الدفعات أكبر من الإجمالي')
+                            : tr('مجموع الدفعات أقل من الإجمالي'),
+                        desc: isOver
+                            ? trParams(
+                                'قم بتخفيض قيمة الدفعات بمقدار {p1} جنيه حتى يساوي المجموع الإجمالي النهائي.',
+                                {'p1': difference.toStringAsFixed(2)},
+                              )
+                            : 'قم بزيادة قيمة الدفعات بمقدار ${difference.toStringAsFixed(2)} جنيه حتى يساوي المجموع الإجمالي النهائي.',
+                        btnOkText: tr('حسنًا'),
                         btnOkOnPress: () {},
                       ).show();
                       setState(() => widget.state.loading = false);
@@ -2858,8 +3576,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
 
                   await showCustomDialog(
                     context: context,
-                    title: 'تم الحفظ بنجاح',
-                    message: 'اختر نوع طباعة الفاتورة',
+                    title: tr('تم الحفظ بنجاح'),
+                    message: tr('اختر نوع طباعة الفاتورة'),
                   );
 
                   if (!mounted) return;
@@ -2872,7 +3590,11 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('خطأ: $e'),
+                        content: Text(
+                          e is StateError
+                              ? e.message.toString()
+                              : '${tr('خطأ:')} $e',
+                        ),
                         backgroundColor: AppColors.danger,
                       ),
                     );
@@ -2883,7 +3605,9 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             : null,
         icon: const Icon(Icons.save_outlined, color: Colors.white),
         label: Text(
-          widget.type == 'عرض سعر' ? 'حفظ عرض السعر' : 'حفظ وطباعة الفاتورة',
+          widget.type == 'عرض سعر'
+              ? tr('حفظ عرض السعر')
+              : tr('حفظ وطباعة الفاتورة'),
           style: const TextStyle(fontSize: 16, color: Colors.white),
         ),
         style: ElevatedButton.styleFrom(
@@ -2922,7 +3646,11 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             if (mounted) {
               setState(() => widget.state.loading = false);
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('حدث خطأ أثناء الطباعة: $e')),
+                SnackBar(
+                  content: Text(
+                    trParams('حدث خطأ أثناء الطباعة: {p1}', {'p1': e}),
+                  ),
+                ),
               );
             }
           }
@@ -2936,7 +3664,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             actions: [
               ElevatedButton(
                 onPressed: () => finish(thermal: true),
-                child: const Text('حرارية'),
+                child: Text(tr('حرارية')),
               ),
               ElevatedButton(
                 onPressed: () => finish(thermal: false),
@@ -2944,7 +3672,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
               ),
               TextButton(
                 onPressed: () => finish(),
-                child: const Text('بدون طباعة'),
+                child: Text(tr('بدون طباعة')),
               ),
             ],
           ),
@@ -2959,7 +3687,7 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       // Prepare items for PDF
       List<Map<String, dynamic>> pdfItems = [];
       if (widget.type == 'صيانة') {
-        pdfItems = maintenanceItems
+        pdfItems = state.maintenanceItems
             .map(
               (item) => {
                 'name': item['name'],
@@ -2981,8 +3709,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
             )
             .toList();
       } else if (widget.type == 'مرتجع') {
-        // FIX: Use returnItems for PDF generation
-        pdfItems = returnItems
+        // FIX: Use state.returnItems for PDF generation
+        pdfItems = state.returnItems
             .map(
               (item) => {
                 'name': item['name'] ?? '',
@@ -3008,47 +3736,55 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
         final pdfBytes = await ThermalPrinterService.generateThermalPdf(
           invoiceType: widget.type,
           invoiceNumber:
-              "${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber + 1}",
+              widget.state.generatedInvoiceNumber ??
+              "${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber}",
           invoiceDate: widget.state.selectedDate,
-          clientName: nameController.text,
+          clientName: state.nameController.text,
           items: pdfItems,
           subtotal: widget.state.priceSumItems,
           discount: widget.state.discountValue,
           tax: widget.state.taxValue,
           total: widget.state.total,
-          notes: notesController.text.isNotEmpty ? notesController.text : null,
+          installmentRate: widget.state.installmentRate,
+          installmentFee: widget.state.installmentFee,
+          downPaymentAmount: widget.state.downPaymentAmount,
+          notes: state.notesController.text.isNotEmpty
+              ? state.notesController.text
+              : null,
           companyName: widget.state.companyName,
           isQuote: widget.type == 'عرض سعر',
         );
         await ThermalPrinterService.printThermalPdf(pdfBytes);
 
-        // أو مشاركة
-        await ThermalPrinterService.shareToThermalPrinter(
-          pdfBytes,
-          'فاتورة_001',
-        );
+        // المشاركة أصبحت إجراءً منفصلًا، ولا تتم تلقائيًا بعد الطباعة.
       } else {
         await InvoiceGenerator.generateProfessionalInvoice(
           invoiceType: widget.type,
           invoiceNumber:
-              "${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber + 1}",
+              widget.state.generatedInvoiceNumber ??
+              "${_getTitleEnglish(widget.type)}-${DateTime.now().year}-${widget.state.lastInvoiceNumber}",
           invoiceDate: widget.state.selectedDate,
-          clientName: nameController.text,
-          clientAddress: addressController.text,
-          clientPhone: phoneController.text,
+          clientName: state.nameController.text,
+          clientAddress: state.addressController.text,
+          clientPhone: state.phoneController.text,
           items: pdfItems,
           subtotal: widget.state.priceSumItems,
           discount: widget.state.discountValue,
           tax: widget.state.taxValue,
           total: widget.state.total,
-          notes: notesController.text.isNotEmpty ? notesController.text : null,
+          installmentRate: widget.state.installmentRate,
+          installmentFee: widget.state.installmentFee,
+          downPaymentAmount: widget.state.downPaymentAmount,
+          notes: state.notesController.text.isNotEmpty
+              ? state.notesController.text
+              : null,
           companyName: widget.state.companyName,
           companyAddress: widget.state.companyAddress,
           companyPhone: widget.state.companyPhone,
           companyEmail: widget.state.companyEmail,
           companyLogoPath: widget.state.companyLogoPath,
-          isDue: selectedPaymentMethod == 'آجل',
-          isInstallment: selectedPaymentMethod == 'تقسيط',
+          isDue: state.selectedPaymentMethod == 'آجل',
+          isInstallment: state.selectedPaymentMethod == 'تقسيط',
           dueDates: widget.state.paymentScheduleData,
           showAddress: widget.state.showAddress,
           showEmail: widget.state.showEmail,
@@ -3065,16 +3801,17 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
       setState(() => widget.state.loading = false);
 
       // Reset controllers
-      nameController.clear();
-      addressController.clear();
-      phoneController.clear();
-      notesController.clear();
-      taxController.text = '0';
-      discountController.text = '0';
+      state.nameController.clear();
+      state.addressController.clear();
+      state.phoneController.clear();
+      state.notesController.clear();
+      state.taxController.text = '0';
+      state.discountController.text = '0';
       widget.itemsSale.clear();
       widget.itemsPurchase.clear();
-      selectedPaymentMethod = 'كاش';
-      returnItems.clear();
+      state.selectedPaymentMethod = 'كاش';
+      _resetInstallmentInputs();
+      state.returnItems.clear();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3085,8 +3822,8 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
                 const SizedBox(width: 8),
                 Text(
                   widget.type == 'عرض سعر'
-                      ? 'تم حفظ عرض السعر'
-                      : 'تم حفظ الفاتورة بنجاح',
+                      ? tr('تم حفظ عرض السعر')
+                      : tr('تم حفظ الفاتورة بنجاح'),
                 ),
               ],
             ),
@@ -3101,7 +3838,10 @@ class _InvoicePageDesignState extends State<InvoicePageDesign> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: AppColors.danger),
+          SnackBar(
+            content: Text(trParams('خطأ: {p1}', {'p1': e})),
+            backgroundColor: AppColors.danger,
+          ),
         );
       }
       setState(() => widget.state.loading = false);
@@ -3148,8 +3888,8 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
       context: context,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          "تعديل القيمة",
+        title: Text(
+          tr('تعديل القيمة'),
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         content: Form(
@@ -3158,7 +3898,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
             controller: controller,
             keyboardType: TextInputType.number,
             textAlign: TextAlign.right,
-            decoration: const InputDecoration(labelText: 'المبلغ'),
+            decoration: InputDecoration(labelText: tr('المبلغ')),
             onTap: () {
               controller.selection = TextSelection(
                 baseOffset: 0,
@@ -3167,8 +3907,11 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
             },
             validator: (value) {
               final parsed = double.tryParse(value ?? '0') ?? 0;
-              if (parsed >= widget.total) {
-                return 'المبلغ يجب أن يكون أقل من الإجمالي';
+              if (parsed < 0) {
+                return tr('المبلغ لا يمكن أن يكون سالبًا');
+              }
+              if (parsed > widget.total) {
+                return tr('المبلغ يجب ألا يتجاوز الإجمالي');
               }
               return null;
             },
@@ -3177,7 +3920,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(tr('إلغاء')),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -3214,7 +3957,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                 Navigator.pop(context);
               }
             },
-            child: const Text("حفظ"),
+            child: Text(tr('حفظ')),
           ),
         ],
       ),
@@ -3279,19 +4022,19 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                     topRight: Radius.circular(12),
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: Text(
-                        'النوع',
+                        tr('النوع'),
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                     ),
                     Expanded(
                       flex: 2,
                       child: Text(
-                        'القيمة',
+                        tr('القيمة'),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
@@ -3299,7 +4042,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                     Expanded(
                       flex: 2,
                       child: Text(
-                        'التاريخ',
+                        tr('التاريخ'),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
@@ -3307,7 +4050,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                     Expanded(
                       flex: 1,
                       child: Text(
-                        'الحالة',
+                        tr('الحالة'),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
@@ -3347,7 +4090,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                             child: Text(
                               item['valuePicked']
                                   ? (item['value'] as double).toStringAsFixed(2)
-                                  : 'تعديل',
+                                  : tr('تعديل'),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: item['valuePicked']
@@ -3373,7 +4116,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
                             child: Text(
                               item['datePicked']
                                   ? formatDate(item['date'] as DateTime)
-                                  : 'تعديل',
+                                  : tr('تعديل'),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: item['datePicked']
@@ -3424,7 +4167,7 @@ class _CustomPaymentsTableState extends State<CustomPaymentsTable> {
               widget.paymentIndexes.add(widget.paymentIndexes.length);
               widget.onDataChanged();
             },
-            child: const Text('إضافة قسط'),
+            child: Text(tr('إضافة قسط')),
           ),
       ],
     );
@@ -3560,6 +4303,9 @@ class InvoiceGenerator {
     required double discount,
     required double tax,
     required double total,
+    double installmentRate = 0.0,
+    double installmentFee = 0.0,
+    double downPaymentAmount = 0.0,
     required bool isDue,
     required bool isInstallment,
     List<Map<String, dynamic>>? dueDates,
@@ -3804,7 +4550,7 @@ class InvoiceGenerator {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text(
-                              companyName ?? 'اسم الشركة',
+                              companyName ?? tr('اسم الشركة'),
                               style: textStyle(
                                 fontSize: 18,
                                 color: PdfColors.white,
@@ -3847,7 +4593,9 @@ class InvoiceGenerator {
                               children: [
                                 if (!isQuote && invoiceType != 'مرتجع')
                                   pw.Text(
-                                    'رقم: $invoiceNumber',
+                                    trParams('رقم: {p1}', {
+                                      'p1': invoiceNumber,
+                                    }),
                                     style: textStyle(
                                       fontSize: 9,
                                       color: PdfColors.white,
@@ -3897,7 +4645,7 @@ class InvoiceGenerator {
                               child: pw.Image(logoImage, fit: pw.BoxFit.fill),
                             ),
                             pw.Text(
-                              'التاريخ: $formattedDate',
+                              trParams('التاريخ: {p1}', {'p1': formattedDate}),
                               style: textStyle(
                                 fontSize: 9,
                                 color: PdfColors.white,
@@ -3983,7 +4731,9 @@ class InvoiceGenerator {
                               borderRadius: pw.BorderRadius.circular(4),
                             ),
                             child: pw.Text(
-                              'مرتجع من: $originalInvoiceNumber',
+                              trParams('مرتجع من: {p1}', {
+                                'p1': originalInvoiceNumber,
+                              }),
                               style: textStyle(
                                 fontSize: 8,
                                 color: PdfColors.white,
@@ -4046,7 +4796,7 @@ class InvoiceGenerator {
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          'الملخص',
+                          tr('الملخص'),
                           style: textStyle(
                             fontSize: 10,
                             color: PdfTheme.textSecondary,
@@ -4054,11 +4804,15 @@ class InvoiceGenerator {
                           ),
                         ),
                         pw.SizedBox(height: 8),
-                        summaryRow('المجموع:', subtotal),
+                        summaryRow(tr('المجموع الأساسي:'), subtotal),
                         if (showDiscount != false && discount > 0)
-                          summaryRow('الخصم:', discount, isDiscount: true),
+                          summaryRow(tr('الخصم:'), discount, isDiscount: true),
                         if (showTax != false && tax > 0)
-                          summaryRow('الضريبة:', tax),
+                          summaryRow(tr('الضريبة:'), tax),
+                        if (installmentFee > 0)
+                          summaryRow(tr('زيادة التقسيط:'), installmentFee),
+                        if (downPaymentAmount > 0)
+                          summaryRow(tr('الدفعة المقدمة:'), downPaymentAmount),
                         pw.Divider(
                           color: PdfTheme.border,
                           height: 10,
@@ -4070,7 +4824,11 @@ class InvoiceGenerator {
                             color: style.lightColor,
                             borderRadius: pw.BorderRadius.circular(6),
                           ),
-                          child: summaryRow('الإجمالي:', total, isTotal: true),
+                          child: summaryRow(
+                            tr('الإجمالي:'),
+                            total,
+                            isTotal: true,
+                          ),
                         ),
                       ],
                     ),
@@ -4096,7 +4854,7 @@ class InvoiceGenerator {
                           borderRadius: pw.BorderRadius.circular(4),
                         ),
                         child: pw.Text(
-                          'المدفوعات',
+                          tr('المدفوعات'),
                           style: textStyle(
                             fontSize: 9,
                             color: style.primaryColor,
@@ -4106,7 +4864,12 @@ class InvoiceGenerator {
                       ),
                       pw.SizedBox(height: 6),
                       pw.TableHelper.fromTextArray(
-                        headers: ['الحالة', 'التاريخ', 'القيمة', 'النوع'],
+                        headers: [
+                          tr('الحالة'),
+                          tr('التاريخ'),
+                          tr('القيمة'),
+                          tr('النوع'),
+                        ],
                         headerStyle: textStyle(
                           fontSize: 9,
                           color: PdfColors.white,
@@ -4197,7 +4960,7 @@ class InvoiceGenerator {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text(
-                              'ملاحظات',
+                              tr('ملاحظات'),
                               style: textStyle(
                                 fontSize: 10,
                                 color: PdfTheme.textSecondary,
@@ -4234,7 +4997,7 @@ class InvoiceGenerator {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text(
-                              'شكراً لتعاملكم معنا',
+                              tr('شكراً لتعاملكم معنا'),
                               style: textStyle(
                                 fontSize: 10,
                                 color: PdfTheme.textPrimary,
@@ -4301,6 +5064,9 @@ class ThermalPrinterService {
     required double discount,
     required double tax,
     required double total,
+    double installmentRate = 0.0,
+    double installmentFee = 0.0,
+    double downPaymentAmount = 0.0,
     String? companyName,
     String? notes,
     bool isQuote = false,
@@ -4318,7 +5084,7 @@ class ThermalPrinterService {
     final formattedDate =
         '${invoiceDate.year}-${invoiceDate.month.toString().padLeft(2, '0')}-${invoiceDate.day.toString().padLeft(2, '0')}';
 
-    String paymentStatus = isQuote ? 'عرض سعر' : 'مدفوع';
+    String paymentStatus = isQuote ? tr('عرض سعر') : tr('مدفوع');
 
     // Helper for text style
     pw.TextStyle style({
@@ -4351,7 +5117,7 @@ class ThermalPrinterService {
                 // ═══ HEADER ═══
                 pw.Center(
                   child: pw.Text(
-                    companyName ?? 'اسم الشركة',
+                    companyName ?? tr('اسم الشركة'),
                     style: style(fontSize: 16, weight: pw.FontWeight.bold),
                     textAlign: pw.TextAlign.center,
                   ),
@@ -4366,14 +5132,14 @@ class ThermalPrinterService {
                 ),
                 pw.Center(
                   child: pw.Text(
-                    'رقم: $invoiceNumber',
+                    trParams('رقم: {p1}', {'p1': invoiceNumber}),
                     style: style(fontSize: 9),
                     textAlign: pw.TextAlign.center,
                   ),
                 ),
                 pw.Center(
                   child: pw.Text(
-                    'التاريخ: $formattedDate',
+                    trParams('التاريخ: {p1}', {'p1': formattedDate}),
                     style: style(fontSize: 9),
                     textAlign: pw.TextAlign.center,
                   ),
@@ -4384,7 +5150,7 @@ class ThermalPrinterService {
                 // ═══ CLIENT - FIXED: Right aligned ═══
                 if (clientName.isNotEmpty) ...[
                   pw.Text(
-                    'العميل: $clientName',
+                    trParams('العميل: {p1}', {'p1': clientName}),
                     style: style(fontSize: 10),
                     textAlign: pw.TextAlign.right,
                   ),
@@ -4452,10 +5218,19 @@ class ThermalPrinterService {
                 pw.SizedBox(height: 4),
 
                 // ═══ SUMMARY - FIXED: Right aligned ═══
-                _summaryRow('المجموع:', subtotal, style),
+                _summaryRow(tr('المجموع الأساسي:'), subtotal, style),
                 if (discount > 0)
-                  _summaryRow('الخصم:', -discount, style, color: PdfColors.red),
-                if (tax > 0) _summaryRow('الضريبة:', tax, style),
+                  _summaryRow(
+                    tr('الخصم:'),
+                    -discount,
+                    style,
+                    color: PdfColors.red,
+                  ),
+                if (tax > 0) _summaryRow(tr('الضريبة:'), tax, style),
+                if (installmentFee > 0)
+                  _summaryRow(tr('زيادة التقسيط:'), installmentFee, style),
+                if (downPaymentAmount > 0)
+                  _summaryRow(tr('الدفعة المقدمة:'), downPaymentAmount, style),
 
                 pw.Divider(thickness: 1),
                 pw.SizedBox(height: 4),
@@ -4465,7 +5240,7 @@ class ThermalPrinterService {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
-                      'الإجمالي:',
+                      tr('الإجمالي النهائي:'),
                       style: style(fontSize: 12, weight: pw.FontWeight.bold),
                     ),
                     pw.Text(
@@ -4480,7 +5255,7 @@ class ThermalPrinterService {
                 if (notes != null && notes.isNotEmpty) ...[
                   pw.Divider(thickness: 0.5),
                   pw.Text(
-                    'ملاحظات:',
+                    tr('ملاحظات:'),
                     style: style(fontSize: 9, weight: pw.FontWeight.bold),
                   ),
                   pw.Text(notes, style: style(fontSize: 8)),
@@ -4491,7 +5266,7 @@ class ThermalPrinterService {
                 pw.Divider(thickness: 1),
                 pw.Center(
                   child: pw.Text(
-                    'شكراً لتعاملكم معنا',
+                    tr('شكراً لتعاملكم معنا'),
                     style: style(fontSize: 11, weight: pw.FontWeight.bold),
                     textAlign: pw.TextAlign.center,
                   ),
@@ -4571,8 +5346,11 @@ class ThermalPrinterService {
       );
     }
 
+    if (selectedPrinter == null) {
+      throw StateError('لم يتم اختيار طابعة حرارية.');
+    }
     await Printing.directPrintPdf(
-      printer: selectedPrinter!,
+      printer: selectedPrinter,
       onLayout: (PdfPageFormat format) async => pdfBytes,
       format: PdfPageFormat(80 * 72 / 25.4, double.infinity),
     );
