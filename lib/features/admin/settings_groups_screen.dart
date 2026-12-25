@@ -1,6 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:maintenance/features/admin/platform_admin_guard.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
 
 class SettingsGroups extends StatefulWidget {
@@ -12,68 +13,80 @@ class SettingsGroups extends StatefulWidget {
 }
 
 class _SettingsGroupsState extends State<SettingsGroups> {
+  // [حماية Main Admin] إعدادات المنصة وفترة السماح الجماعية لأدمن
+  // المنصة فقط — أدمن مجموعة معيّنة لا يصل لهذه الشاشة.
+  late final Future<bool> _isPlatformAdmin =
+      PlatformAdminGuard.isCurrentUserPlatformAdmin();
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('اعدادات التطبيق'))),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                // الأيقونة
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(16),
+    return PlatformAdminGuard.wrap(
+      context,
+      future: _isPlatformAdmin,
+      child: Scaffold(
+        appBar: AppBar(title: Text(tr('اعدادات التطبيق'))),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  // الأيقونة
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      Icons.event_available_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 28,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.event_available_rounded,
-                    color: Theme.of(context).colorScheme.primary,
-                    size: 28,
-                  ),
-                ),
 
-                const SizedBox(width: 14),
+                  const SizedBox(width: 14),
 
-                // النص
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr('فترة السماح'),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        tr('تعديل موعد انتهاء اشتراك مالك المجموعة'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  // النص
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tr('فترة السماح'),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 5),
+                        Text(
+                          tr('تعديل موعد انتهاء اشتراك مالك المجموعة'),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
 
-                const SizedBox(width: 10),
+                  const SizedBox(width: 10),
 
-                // زر التعديل
-                IconButton.filled(
-                  tooltip: tr('تعديل فترة السماح'),
-                  onPressed: () {
-                    _adjustingGracePeriod();
-                  },
-                  icon: const Icon(Icons.edit_calendar_rounded),
-                ),
-              ],
+                  // زر التعديل
+                  IconButton.filled(
+                    tooltip: tr('تعديل فترة السماح'),
+                    onPressed: () {
+                      _adjustingGracePeriod();
+                    },
+                    icon: const Icon(Icons.edit_calendar_rounded),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -98,7 +111,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title:  Text(
+              title: Text(
                 tr('تعديل موعد انتهاء الاشتراك'),
                 // textDirection: TextDirection.rtl,
               ),
@@ -143,7 +156,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                   onPressed: () {
                     Navigator.pop(dialogContext);
                   },
-                  child:  Text(tr('إلغاء')),
+                  child: Text(tr('إلغاء')),
                 ),
 
                 FilledButton(
@@ -176,7 +189,7 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                             Navigator.pop(dialogContext);
 
                             ScaffoldMessenger.of(context).showSnackBar(
-                               SnackBar(
+                              SnackBar(
                                 content: Text(
                                   trParams(
                                     'تم تعديل موعد انتهاء الاشتراك بنجاح لـ {p1} مستخدم',
@@ -189,11 +202,15 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                             if (!dialogContext.mounted) return;
 
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(trParams('حدث خطأ: {p1}', {'p1': e}))),
+                              SnackBar(
+                                content: Text(
+                                  trParams('حدث خطأ: {p1}', {'p1': e}),
+                                ),
+                              ),
                             );
                           }
                         },
-                  child:  Text(tr('حفظ')),
+                  child: Text(tr('حفظ')),
                 ),
               ],
             );

@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:maintenance/features/admin/platform_admin_guard.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
 
 class UserDetails extends StatefulWidget {
@@ -17,11 +18,27 @@ class UserDetails extends StatefulWidget {
 class _UserDetailsState extends State<UserDetails> {
   late Future<_GroupOverview> _overviewFuture;
   // String? _ownerId;
+  // [حماية Main Admin] تفاصيل أي مجموعة في المشروع لأدمن المنصة
+  // فقط — أدمن مجموعة معيّنة لا يصل لهذه الشاشة أصلاً. التحميل
+  // مؤجل لما بعد الحارس حتى لا تُقرأ بيانات قبل التأكد.
+  late final Future<bool> _isPlatformAdmin =
+      PlatformAdminGuard.isCurrentUserPlatformAdmin();
 
   @override
   void initState() {
     super.initState();
-    _overviewFuture = _loadOverview();
+    _overviewFuture = _loadOverviewWhenAllowed();
+  }
+
+  Future<_GroupOverview> _loadOverviewWhenAllowed() async {
+    final allowed = await _isPlatformAdmin;
+    if (!allowed) {
+      return const _GroupOverview(
+        group: <String, dynamic>{},
+        sections: <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{},
+      );
+    }
+    return _loadOverview();
   }
 
   Future<_GroupOverview> _loadOverview() async {
@@ -51,91 +68,75 @@ class _UserDetailsState extends State<UserDetails> {
     final results = await Future.wait([
       loadSection(
         'الأعضاء',
-        firestore
-          .collection('teams')
-          .doc(widget.groupId)
-          .collection('members')
-          ,
+        firestore.collection('teams').doc(widget.groupId).collection('members'),
       ),
       loadSection(
         'بصمات الوجه',
         firestore
-          .collection('faceEmbedding')
-          .doc(widget.groupId)
-          .collection('users')
-          ,
+            .collection('faceEmbedding')
+            .doc(widget.groupId)
+            .collection('users'),
       ),
       loadSection(
         'المهام',
-        firestore
-          .collection('tasks')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+        firestore.collection('tasks').doc(widget.groupId).collection('items'),
       ),
       loadSection(
         'الأصول',
-        firestore
-          .collection('assets')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+        firestore.collection('assets').doc(widget.groupId).collection('items'),
       ),
       loadSection(
         'المخزون',
         firestore
-          .collection('inventory')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+            .collection('inventory')
+            .doc(widget.groupId)
+            .collection('items'),
       ),
       loadSection(
         'سجلات الحضور',
         firestore
-          .collection('attendance')
-          .doc(widget.groupId)
-          .collection('records')
-          ,
+            .collection('attendance')
+            .doc(widget.groupId)
+            .collection('records'),
       ),
       loadSection(
         'الفواتير',
         firestore
-          .collection('invoices')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+            .collection('invoices')
+            .doc(widget.groupId)
+            .collection('items'),
       ),
       loadSection(
         'العملاء والموردون',
         firestore
-          .collection('customersSuppliers')
-          .doc(widget.groupId)
-          .collection('persons')
-          ,
+            .collection('customersSuppliers')
+            .doc(widget.groupId)
+            .collection('persons'),
       ),
       loadSection(
         'صلاحيات الموظفين',
         firestore
-          .collection('employees_permissions')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+            .collection('employees_permissions')
+            .doc(widget.groupId)
+            .collection('items'),
       ),
       loadSection(
         'طلبات المتجر',
         firestore
-          .collection('store_orders')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+            .collection('store_orders')
+            .doc(widget.groupId)
+            .collection('items'),
       ),
       loadSection(
         'منتجات المتجر',
+        // [إصلاح] المسار الفعلي لمنتجات المتجر هو
+        // store_products/{gid}/items (قراءة عامة في القواعد)، لا
+        // stores/{gid}/items غير الموجود في القواعد أصلاً — الأخير
+        // كان يُرفض دائماً بـ permission-denied.
         firestore
-          .collection('stores')
-          .doc(widget.groupId)
-          .collection('items')
-          ,
+            .collection('store_products')
+            .doc(widget.groupId)
+            .collection('items'),
       ),
     ]);
 
@@ -159,46 +160,52 @@ class _UserDetailsState extends State<UserDetails> {
 
   void _refresh() {
     setState(() {
-      _overviewFuture = _loadOverview();
+      // [حماية Main Admin] التحديث اليدوي يمر بنفس فحص الحارس
+      // حتى لا يُقرأ شيء بعد انتهاء الصلاحية/تسجيل الدخول.
+      _overviewFuture = _loadOverviewWhenAllowed();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FB),
-      appBar: AppBar(
-        title:  Text(tr('تفاصيل المجموعة')),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: tr('تحديث البيانات'),
-            onPressed: _refresh,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: FutureBuilder<_GroupOverview>(
-        future: _overviewFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _ErrorView(
-              message: tr('تعذر تحميل بيانات المجموعة'),
-              onRetry: _refresh,
-            );
-          }
-          if (!snapshot.hasData || snapshot.data!.group.isEmpty) {
-            return _ErrorView(
-              message: tr('المجموعة غير موجودة أو تم حذفها'),
-              onRetry: _refresh,
-            );
-          }
+    return PlatformAdminGuard.wrap(
+      context,
+      future: _isPlatformAdmin,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF5F7FB),
+        appBar: AppBar(
+          title: Text(tr('تفاصيل المجموعة')),
+          centerTitle: true,
+          actions: [
+            IconButton(
+              tooltip: tr('تحديث البيانات'),
+              onPressed: _refresh,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        body: FutureBuilder<_GroupOverview>(
+          future: _overviewFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return _ErrorView(
+                message: tr('تعذر تحميل بيانات المجموعة'),
+                onRetry: _refresh,
+              );
+            }
+            if (!snapshot.hasData || snapshot.data!.group.isEmpty) {
+              return _ErrorView(
+                message: tr('المجموعة غير موجودة أو تم حذفها'),
+                onRetry: _refresh,
+              );
+            }
 
-          return _buildContent(snapshot.data!);
-        },
+            return _buildContent(snapshot.data!);
+          },
+        ),
       ),
     );
   }
@@ -220,20 +227,20 @@ class _UserDetailsState extends State<UserDetails> {
           const SizedBox(height: 16),
           _buildStats(overview.sections),
           const SizedBox(height: 20),
-           Text(
+          Text(
             tr('بيانات المجموعة'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           _buildGroupFields(group, result),
           const SizedBox(height: 20),
-           Text(
+          Text(
             tr('المحتوى المرتبط'),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           if (activeSections.isEmpty)
-             _EmptySection(message: tr('لا توجد بيانات مرتبطة بهذه المجموعة'))
+            _EmptySection(message: tr('لا توجد بيانات مرتبطة بهذه المجموعة'))
           else
             ...activeSections.map(
               (entry) => _buildSection(entry.key, entry.value),
@@ -317,7 +324,19 @@ class _UserDetailsState extends State<UserDetails> {
   Future<void> _adjustingGracePeriod({
     required Map<String, dynamic> group,
   }) async {
-    final adminId = group['admins'][0];
+    // [إصلاح كراش] مالك المجموعة من حقل adminId الموثوق، مع رجوع
+    // آمن لقائمة admins[0]، ثم null — أي غياب يوقف الحوار برسالة
+    // بدل RangeError عند فتح قائمة فارغة/غائبة.
+    final String? adminId = _resolveGroupOwnerId(group);
+    if (adminId == null || adminId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('تعذر تحديد مالك المجموعة لتعديل فترة السماح')),
+        ),
+      );
+      return;
+    }
 
     // [متابعة H2 — تقرير v3 Update] القراءة تبقى من العميل (صاحبها
     // يقرأ مستنده)، أما الكتابة فانتقلت للدالة السحابية adminSetSubscription.
@@ -368,7 +387,7 @@ class _UserDetailsState extends State<UserDetails> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title:  Text(
+              title: Text(
                 tr('تعديل موعد انتهاء الاشتراك'),
                 // textDirection: TextDirection.rtl,
               ),
@@ -376,7 +395,7 @@ class _UserDetailsState extends State<UserDetails> {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                   Text(
+                  Text(
                     tr('موعد انتهاء الاشتراك الحالي:'),
                     // textDirection: TextDirection.rtl,
                   ),
@@ -428,48 +447,52 @@ class _UserDetailsState extends State<UserDetails> {
                   onPressed: () {
                     Navigator.pop(dialogContext);
                   },
-                  child:  Text(tr('إلغاء')),
+                  child: Text(tr('إلغاء')),
                 ),
 
-              FilledButton(
-                onPressed: () async {
-                  try {
-                    // [متابعة H2 — تقرير v3 Update] الكتابة صارت خادمية:
-                    // قواعد H2 تمنع العميل كتابة حقول الاشتراك في
-                    // users/groups — الدالة السحابية adminSetSubscription
-                    // تتحقق من أدمن المنصة وتكتب الحقول وتمدد عمر
-                    // المجموعات وتوثق العملية في سجل التدقيق (كانت
-                    // الكتابة المباشرة من العميل ستفشل الآن برفض).
-                    final callable = FirebaseFunctions.instance.httpsCallable(
-                      'adminSetSubscription',
-                      options: HttpsCallableOptions(
-                        timeout: const Duration(seconds: 60),
-                      ),
-                    );
-                    await callable.call({
-                      'uid': adminId,
-                      'expiredAtMs': selectedDate.millisecondsSinceEpoch,
-                      'status': '1',
-                    });
-                    if (!dialogContext.mounted) return;
+                FilledButton(
+                  onPressed: () async {
+                    try {
+                      // [متابعة H2 — تقرير v3 Update] الكتابة صارت خادمية:
+                      // قواعد H2 تمنع العميل كتابة حقول الاشتراك في
+                      // users/groups — الدالة السحابية adminSetSubscription
+                      // تتحقق من أدمن المنصة وتكتب الحقول وتمدد عمر
+                      // المجموعات وتوثق العملية في سجل التدقيق (كانت
+                      // الكتابة المباشرة من العميل ستفشل الآن برفض).
+                      final callable = FirebaseFunctions.instance.httpsCallable(
+                        'adminSetSubscription',
+                        options: HttpsCallableOptions(
+                          timeout: const Duration(seconds: 60),
+                        ),
+                      );
+                      await callable.call({
+                        'uid': adminId,
+                        'expiredAtMs': selectedDate.millisecondsSinceEpoch,
+                        'status': '1',
+                      });
+                      if (!dialogContext.mounted) return;
 
-                    Navigator.pop(dialogContext);
+                      Navigator.pop(dialogContext);
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                       SnackBar(
-                        content: Text(tr('تم تعديل موعد انتهاء الاشتراك بنجاح')),
-                      ),
-                    );
-                  } catch (e) {
-                    if (!dialogContext.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            tr('تم تعديل موعد انتهاء الاشتراك بنجاح'),
+                          ),
+                        ),
+                      );
+                    } catch (e) {
+                      if (!dialogContext.mounted) return;
 
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(trParams('حدث خطأ: {p1}', {'p1': e}))));
-                  }
-                },
-                child:  Text(tr('حفظ')),
-              ),
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(trParams('حدث خطأ: {p1}', {'p1': e})),
+                        ),
+                      );
+                    }
+                  },
+                  child: Text(tr('حفظ')),
+                ),
               ],
             );
           },
@@ -588,13 +611,25 @@ class _UserDetailsState extends State<UserDetails> {
     Map<String, dynamic> group,
     List<Map<String, dynamic>> result,
   ) {
+    // [إصلاح كراش RangeError] قسم الأعضاء قد يكون فارغاً (رفض
+    // قراءة أو مجموعة بلا أعضاء بعد) — result[0] كان ينهار فوراً
+    // عند فتح الشاشة. الهاتف يُستخرج الآن بأمان من أول عضو يحمله،
+    // وغيابه يعني إخفاء السطر أصلاً (فلتر القيم الفارغة بالأسفل).
+    String? ownerPhone;
+    for (final member in result) {
+      final phone = member['phone']?.toString().trim();
+      if (phone != null && phone.isNotEmpty) {
+        ownerPhone = phone;
+        break;
+      }
+    }
     final fields = <String, dynamic>{
       'المسؤول': group['adminName'],
       'منطقة العمل': group['area'],
       'الغرض': group['purpose'],
       'تاريخ الإنشاء': group['createdAt'],
       'موعد الحذف': group['willDeleteAt'],
-      'الهاتف': result[0]['phone'],
+      'الهاتف': ownerPhone,
     };
     return Card(
       elevation: 0,
@@ -631,7 +666,7 @@ class _UserDetailsState extends State<UserDetails> {
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   color: Colors.green,
-                  child:  Row(
+                  child: Row(
                     children: [
                       Icon(Icons.call, color: Colors.white),
                       SizedBox(width: 8),
@@ -726,6 +761,23 @@ class _UserDetailsState extends State<UserDetails> {
     final local = date.toLocal();
     return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
+
+  /// [إصلاح كراش] تحديد مالك المجموعة المستهدف بفترة السماح:
+  /// `adminId` أولاً (يكتبه createGroup خادمياً)، ثم أول عنصر في
+  /// `admins`، ثم أول عنصر في `members` — مع null آمن عند غياب
+  /// الكل بدل استثناء فهرس.
+  String? _resolveGroupOwnerId(Map<String, dynamic> group) {
+    final direct = group['adminId']?.toString().trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    for (final key in ['admins', 'members']) {
+      final list = group[key];
+      if (list is List && list.isNotEmpty) {
+        final first = list.first?.toString().trim();
+        if (first != null && first.isNotEmpty) return first;
+      }
+    }
+    return null;
+  }
 }
 
 class _GroupOverview {
@@ -804,7 +856,7 @@ class _ErrorView extends StatelessWidget {
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label:  Text(tr('إعادة المحاولة')),
+              label: Text(tr('إعادة المحاولة')),
             ),
           ],
         ),

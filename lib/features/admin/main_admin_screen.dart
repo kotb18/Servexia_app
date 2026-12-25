@@ -6,6 +6,7 @@ import 'package:maintenance/features/admin/feedback_screen.dart';
 import 'package:maintenance/features/admin/groups_screen.dart';
 import 'package:maintenance/features/admin/notification_screen.dart';
 import 'package:maintenance/features/admin/settings_groups_screen.dart';
+import 'package:maintenance/features/admin/platform_admin_guard.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
 
@@ -19,102 +20,116 @@ class MainAdmin extends StatefulWidget {
 
 class _MainAdminState extends State<MainAdmin> {
   bool _isLoading = false;
+  // [حماية Main Admin] الفحص مرة واحدة عند فتح الشاشة — إخفاء زر
+  // الصفحة الرئيسية وحده لا يكفي؛ المسار المباشر (/admin/mainAdmin)
+  // كان يفتح اللوحة لأي مسجل دخول.
+  late final Future<bool> _isPlatformAdmin =
+      PlatformAdminGuard.isCurrentUserPlatformAdmin();
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title:  Text(tr('لوحة تحكم الأدمن')), centerTitle: true),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(16),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
+    return PlatformAdminGuard.wrap(
+      context,
+      future: _isPlatformAdmin,
+      child: Scaffold(
+        appBar: AppBar(title: Text(tr('لوحة تحكم الأدمن')), centerTitle: true),
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : Padding(
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth;
 
-                  int crossAxisCount;
+                    int crossAxisCount;
 
-                  if (width < 600) {
-                    crossAxisCount = 2; // موبايل
-                  } else if (width < 1000) {
-                    crossAxisCount = 3; // تابلت / شاشة متوسطة
-                  } else {
-                    crossAxisCount = 4; // ويب
-                  }
+                    if (width < 600) {
+                      crossAxisCount = 2; // موبايل
+                    } else if (width < 1000) {
+                      crossAxisCount = 3; // تابلت / شاشة متوسطة
+                    } else {
+                      crossAxisCount = 4; // ويب
+                    }
 
-                  return GridView.count(
-                    crossAxisCount: crossAxisCount,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    children: [
-                      _adminButton(
-                        icon: Iconsax.message_question,
-                        title: tr('الاقتراحات\nوالشكاوى'),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const FeedbacksPage(),
-                            ),
-                          );
-                        },
-                      ),
-                      _adminButton(
-                        icon: Iconsax.message_question,
-                        title: tr('متابعة الإشتراكات'),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => AdminPlansPage()),
-                          );
-                        },
-                      ),
-                      _adminButton(
-                        icon: Icons.group,
-                        title: tr('متابعة المجموعات'),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const GroupsMintor(),
-                            ),
-                          );
-                        },
-                      ),
-                      _adminButton(
-                        icon: Iconsax.notification,
-                        title: tr('ارسال اشعار الى المستخدمين'),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const Notificationpage(),
-                            ),
-                          );
-                        },
-                      ),
-                      _adminButton(
-                        icon: Iconsax.user,
-                        title: tr('مسح السجلات المنتهية'),
-                        onTap: () {
-                          deleteExpiredAttendance(context);
-                        },
-                      ),
+                    return GridView.count(
+                      crossAxisCount: crossAxisCount,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      children: [
+                        _adminButton(
+                          icon: Iconsax.message_question,
+                          title: tr('الاقتراحات\nوالشكاوى'),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const FeedbacksPage(),
+                              ),
+                            );
+                          },
+                        ),
+                        _adminButton(
+                          icon: Iconsax.message_question,
+                          title: tr('متابعة الإشتراكات'),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => AdminPlansPage(),
+                              ),
+                            );
+                          },
+                        ),
+                        _adminButton(
+                          icon: Icons.group,
+                          title: tr('متابعة المجموعات'),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const GroupsMintor(),
+                              ),
+                            );
+                          },
+                        ),
+                        _adminButton(
+                          icon: Iconsax.notification,
+                          title: tr('ارسال اشعار الى المستخدمين'),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const Notificationpage(),
+                              ),
+                            );
+                          },
+                        ),
+                        _adminButton(
+                          icon: Iconsax.user,
+                          title: tr('مسح السجلات المنتهية'),
+                          onTap: () {
+                            deleteExpiredAttendance(context);
+                          },
+                        ),
 
-                      _adminButton(
-                        icon: Iconsax.setting,
-                        title: tr('الإعدادات'),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => SettingsGroups()),
-                          );
-                        },
-                      ),
-                    ],
-                  );
-                },
+                        _adminButton(
+                          icon: Iconsax.setting,
+                          title: tr('الإعدادات'),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => SettingsGroups(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
+      ),
     );
   }
 
@@ -175,28 +190,22 @@ class _MainAdminState extends State<MainAdmin> {
     try {
       final callable = FirebaseFunctions.instance.httpsCallable(
         'adminCleanupExpiredData',
-        options: HttpsCallableOptions(
-          timeout: const Duration(seconds: 300),
-        ),
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 300)),
       );
       final result = await callable.call<Map<String, dynamic>>({});
-      final data = Map<String, dynamic>.from(
-        (result.data as Map?) ?? const {},
-      );
-      final deletedCount =
-          (data['deletedAttendance'] as num?)?.toInt() ?? 0;
-      final deletedGroups =
-          (data['deletedGroups'] as num?)?.toInt() ?? 0;
+      final data = Map<String, dynamic>.from((result.data as Map?) ?? const {});
+      final deletedCount = (data['deletedAttendance'] as num?)?.toInt() ?? 0;
+      final deletedGroups = (data['deletedGroups'] as num?)?.toInt() ?? 0;
 
       if (!mounted) return;
       await showDialog<void>(
         context: this.context,
         builder: (dialogContext) => AlertDialog(
           content: Text(
-            trParams(
-              'تم مسح {p1} سجل حضور منتهي و{p2} مجموعة منتهية بنجاح',
-              {'p1': deletedCount, 'p2': deletedGroups},
-            ),
+            trParams('تم مسح {p1} سجل حضور منتهي و{p2} مجموعة منتهية بنجاح', {
+              'p1': deletedCount,
+              'p2': deletedGroups,
+            }),
           ),
           actions: [
             TextButton(
@@ -228,5 +237,4 @@ class _MainAdminState extends State<MainAdmin> {
       }
     }
   }
-
 }

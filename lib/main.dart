@@ -16,9 +16,11 @@ import 'package:maintenance/features/workspace/add_task_screen.dart';
 import 'package:maintenance/features/admin/feedback_screen.dart';
 import 'package:maintenance/features/admin/groups_screen.dart';
 import 'package:maintenance/features/admin/main_admin_screen.dart';
+import 'package:maintenance/features/admin/platform_admin_guard.dart';
 import 'package:maintenance/features/assets/assets_screen.dart';
 import 'package:maintenance/features/workspace/attendance_screen.dart';
-import 'package:maintenance/features/groups/create_group_screen.dart' hide billingService;
+import 'package:maintenance/features/groups/create_group_screen.dart'
+    hide billingService;
 import 'package:maintenance/firebase_options.dart';
 import 'package:maintenance/features/workspace/home_screen.dart';
 import 'package:maintenance/features/invoices/invoice_settings_screen.dart';
@@ -50,7 +52,8 @@ import 'package:maintenance/features/store/store_cart_service.dart';
 import 'package:provider/provider.dart';
 
 // ✅ Conditional import للـ Platform Setup
-import 'package:maintenance/core/setup/mobile_setup.dart' if (dart.library.html) 'package:maintenance/core/setup/web_setup.dart';
+import 'package:maintenance/core/setup/mobile_setup.dart'
+    if (dart.library.html) 'package:maintenance/core/setup/web_setup.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -276,8 +279,9 @@ Future<void> main() async {
       // ويب الإنتاج بلا مفتاح مضبوط: لا تفعيل (موثق في تقرير الإصلاحات)
     } else {
       await FirebaseAppCheck.instance.activate(
-        androidProvider:
-            kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
+        androidProvider: kDebugMode
+            ? AndroidProvider.debug
+            : AndroidProvider.playIntegrity,
       );
     }
   } catch (e) {
@@ -766,7 +770,13 @@ final GoRouter _router = GoRouter(
     GoRoute(
       path: '/admin/mainAdmin',
       name: 'mainAdmin',
-      builder: (context, state) => const MainAdmin(),
+      // [حماية Main Admin] المسار المباشر محمي بنفس حارس الشاشة:
+      // أدمن المنصة فقط — أدمن مجموعة معيّنة لا يصل هنا أصلاً.
+      builder: (context, state) => PlatformAdminGuard.wrap(
+        context,
+        future: PlatformAdminGuard.isCurrentUserPlatformAdmin(),
+        child: const MainAdmin(),
+      ),
     ),
     GoRoute(
       path: '/feedbacks',
@@ -784,7 +794,12 @@ final GoRouter _router = GoRouter(
     GoRoute(
       path: '/groups-monitor',
       name: 'groupsMonitor',
-      builder: (context, state) => const GroupsMintor(),
+      // [حماية Main Admin] متابعة كل مجموعات المشروع لأدمن المنصة فقط.
+      builder: (context, state) => PlatformAdminGuard.wrap(
+        context,
+        future: PlatformAdminGuard.isCurrentUserPlatformAdmin(),
+        child: const GroupsMintor(),
+      ),
     ),
     GoRoute(
       path: '/invoice',

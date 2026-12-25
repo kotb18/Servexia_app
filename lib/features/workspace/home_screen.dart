@@ -143,9 +143,11 @@ class _HomepageState extends State<Homepage>
             .timeout(const Duration(seconds: 8));
         if (snap.exists) {
           final data = snap.data() ?? const <String, dynamic>{};
-          // final adminUids = (data['adminUids'] as List?) ?? const [];
+          final adminUids = (data['adminUids'] as List?) ?? const [];
           final adminEmails = (data['admins'] as List?) ?? const [];
-          result = (email != null && adminEmails.contains(email));
+          result =
+              adminUids.contains(uid) ||
+              (email != null && adminEmails.contains(email));
         }
       }
     } catch (_) {

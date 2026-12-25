@@ -201,8 +201,10 @@ service cloud.firestore {
 
       match /items/{uid} {
         // الأعضاء يقرؤون صلاحياتهم فقط؛ المشرف يوزعها
+        // [إصلاح تفاصيل المجموعة — أدمن المنصة] قراءة فقط لعرض
+        // أقسام المجموعة في لوحة الأدمن؛ الكتابة تبقى للمشرف فقط.
         allow read: if signedIn()
-          && (request.auth.uid == uid || isGroupAdmin(gid));
+          && (request.auth.uid == uid || isGroupAdmin(gid) || isPlatformAdmin());
         // [إصلاح H2] المشرف فقط يمنح الصلاحيات (إزالة استثناء التهيئة
         // الذاتي — منح الذات صلاحياتها يتم الآن خادمياً في createGroup)
         allow create: if isGroupAdmin(gid);
@@ -215,13 +217,13 @@ service cloud.firestore {
 
     match /invoices/{gid} {
       // الجذر التجميعي (يحمل lastInvoiceNumber): ينشأ مع أول فاتورة
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create, update: if hasPermission(gid, 'الفواتير والمشتريات')
         || hasPermission(gid, 'إدخال القيود المحاسبية');
       allow delete: if isGroupAdmin(gid);
 
       match /items/{invoiceId} {
-        allow read: if isGroupMember(gid);
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         allow create: if hasPermission(gid, 'الفواتير والمشتريات') || hasPermission(gid, 'إدخال القيود المحاسبية');
         // [إصلاح M3 — تقرير المراجعة الشاملة] الفاتورة المرحّلة (لها
         // قيد auto_{invoiceId}) مقفلة مالياً من السيرفر: لا تعديل إلا
@@ -245,7 +247,7 @@ service cloud.firestore {
 
     match /inventory/{gid} {
       // الجذر التجميعي: ينشأ مع تهيئة المجموعة خادمياً (createGroup)
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create: if false;
       allow update, delete: if isGroupAdmin(gid);
 
@@ -254,7 +256,7 @@ service cloud.firestore {
         // (isInStore == true) تُقرأ للزوار في واجهة المتجر العامة —
         // بدون هذا لا يستطيع أي عميل غير عضو تصفّح المنتجات أصلاً.
         // لا يزال تعديل بيانات التكلفة مقصوراً على الأعضاء.
-        allow read: if isGroupMember(gid)
+        allow read: if isGroupMember(gid) || isPlatformAdmin()
           || resource.data.isInStore == true;
         // [إصلاح M4 — تقرير المراجعة الشاملة] فصل الصلاحيات:
         //  - إضافة صنف: create فقط (لا تعديل كميات ولا حذف)
@@ -273,7 +275,7 @@ service cloud.firestore {
 
         // حركات المخزون المرتبطة بصنف — سجل تاريخي
         match /movements/{movementId} {
-          allow read: if isGroupMember(gid);
+          allow read: if isGroupMember(gid) || isPlatformAdmin();
           allow create: if hasPermission(gid, 'المخازن') || hasPermission(gid, 'الفواتير والمشتريات') || hasPermission(gid, 'إدخال القيود المحاسبية') || hasPermission(gid, 'المتجر الإليكتروني');
           allow update, delete: if false;
         }
@@ -281,40 +283,40 @@ service cloud.firestore {
     }
 
     match /customersSuppliers/{gid} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
       allow update, delete: if isGroupAdmin(gid);
 
       match /items/{partyId} {
-        allow read: if isGroupMember(gid);
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         allow write: if hasPermission(gid, 'العملاء والموردين');
       }
     }
 
     match /assets/{gid} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
       allow update, delete: if isGroupAdmin(gid);
 
       match /items/{assetId} {
-        allow read: if isGroupMember(gid);
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         allow write: if hasPermission(gid, 'الأصول والمعدات') || hasPermission(gid, 'إضافة أصل أو معدة');
 
         match /works/{workId} {
-          allow read: if isGroupMember(gid);
+          allow read: if isGroupMember(gid) || isPlatformAdmin();
           allow write: if hasPermission(gid, 'الأصول والمعدات') || hasPermission(gid, 'إضافة أصل أو معدة');
         }
       }
     }
 
     match /teams/{gid} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       // [إصلاح H2] الجذر ينشأ خادمياً ضمن دفعة createGroup
       allow create: if false;
       allow update, delete: if isGroupAdmin(gid);
 
       match /members/{uid} {
-        allow read: if isGroupMember(gid);
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         // [إصلاح 4.3 + H2] طلب الانضمام: العضو ينشئ ملفه بنفسه بحالة
         // غير معتمدة فقط (confirm=false)، أو المشرف يضيف معتمداً.
         // (استثناء تهيئة المنشئ أُزيل — يتم الآن خادمياً في createGroup)
@@ -341,12 +343,12 @@ service cloud.firestore {
     }
 
     match /tasks/{gid} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
       allow update, delete: if isGroupAdmin(gid);
 
       match /items/{taskId} {
-        allow read: if isGroupMember(gid);
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         // [إصلاح M4 — تقرير المراجعة الشاملة] فصل الصلاحيات:
         //  - إنشاء/حذف: صاحب صلاحية إضافة مهمة (أو المشرف)
         //  - التعديل (إضافة الأعمال/الإنهاء): إضافة مهمة أو إنهاء المهام
@@ -637,13 +639,17 @@ service cloud.firestore {
       // جذر تجميعي (طابع زمني فقط): يُنشأ خادمياً مع المجموعة.
       // [إصلاح M5 — تقرير المراجعة الشاملة] كان أي مستخدم مسجل يستطيع
       // كتابة جذر أي مجموعة — الآن كتابته لأعضاء المجموعة فقط.
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create, update: if isGroupMember(gid);
       allow delete: if isGroupAdmin(gid);
 
       match /users/{uid} {
         // بصمة الوجه: صاحبها والمشرفون فقط
-        allow read, write: if signedIn()
+        // [إصلاح تفاصيل المجموعة — أدمن المنصة] قراءة فقط للعرض في
+        // لوحة الأدمن؛ الكتابة تبقى لصاحب البصمة ومشرف المجموعة.
+        allow read: if signedIn()
+          && (request.auth.uid == uid || isGroupAdmin(gid) || isPlatformAdmin());
+        allow write: if signedIn()
           && (request.auth.uid == uid || isGroupAdmin(gid));
       }
     }
@@ -680,7 +686,8 @@ service cloud.firestore {
 
     match /store_orders/{gid}/items/{orderId} {
       // الطلبات: العميل يقرأ طلباته فقط وينشئ طلباته؛ الإدارة للمصرح لهم
-      allow read: if hasPermission(gid, 'المتجر الإليكتروني')
+      allow read: if isPlatformAdmin()
+        || hasPermission(gid, 'المتجر الإليكتروني')
         || (signedIn() && resource.data.customerId == request.auth.uid);
       // [إصلاح P0] إنشاء نظيف فقط: الحالة الابتدائية pending، الدفع
       // منطقي، ودون تزوير حقول ERP أو المطالبة بتنفيذ مجاني.
@@ -774,7 +781,7 @@ service cloud.firestore {
 
     // عدادات تسلسل SKU داخل المخزون: تُدار بمعاملة من المصرح لهم
     match /inventory/{gid}/settings/{docId} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow write: if hasPermission(gid, 'المخازن')
         || hasPermission(gid, 'إضافة صنف مخزني')
         || hasPermission(gid, 'إدخال القيود المحاسبية');
@@ -782,13 +789,13 @@ service cloud.firestore {
 
     // دفتر العملاء والموردين (بنية persons الموازية لـ items)
     match /customersSuppliers/{gid}/persons/{personId} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow write: if hasPermission(gid, 'العملاء والموردين');
     }
 
     // فهرس ترقيم الأصول: تخصيص أرقام فريدة بمعاملة
     match /assets/{gid}/numberIndex/{indexId} {
-      allow read: if isGroupMember(gid);
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow write: if hasPermission(gid, 'الأصول والمعدات')
         || hasPermission(gid, 'إضافة أصل أو معدة');
     }
