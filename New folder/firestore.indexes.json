@@ -1,0 +1,59 @@
+{
+  "//": "فهارس Firestore المطلوبة — Servexia [إصلاح P2-9 + خطة 3-14]. كل استعلام where+orderBy مركّب في التطبيق له فهرس هنا حتى لا يفشل الاستعلام ولا يفحص المجموعة كاملة.",
+  "indexes": [
+    {
+      "//": "السندات: فلترة النوع مع الترتيب الزمني",
+      "collectionGroup": "vouchers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "الشيكات: فلترة الحالة مع تاريخ الاستحقاق",
+      "collectionGroup": "checks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "dueDate", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "الشيكات: فلترة الاتجاه (وارد/صادر) مع تاريخ الاستحقاق",
+      "collectionGroup": "checks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "direction", "order": "ASCENDING" },
+        { "fieldPath": "dueDate", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "طلبات المتجر: طلبات العميل بالأحدث",
+      "collectionGroup": "items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "customerId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "//": "منتجات المتجر: المتاحة للعرض فقط وبكمية موجبة",
+      "collectionGroup": "items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "isInStore", "order": "ASCENDING" },
+        { "fieldPath": "quantity", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "//": "حركات المخزون لكل صنف بالأحدث",
+      "collectionGroup": "movements",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -11,6 +11,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   firebase_auth
   firebase_database
   firebase_storage
+  flutter_timezone
   geolocator_windows
   printing
   rive_common

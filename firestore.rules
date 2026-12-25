@@ -1,0 +1,808 @@
+rules_version = '2';
+
+// ============================================================
+// قواعد أمان Firestore — Servexia (إصدار 2 — مراجعة ما بعد التقييم)
+//
+// إصلاحات هذه المراجعة (تقرير 20 ديسمبر 2026):
+//  [P0] العدادات counters: لا كتابة إلا زيادة العداد بمقدار 1 بالضبط
+//       دون أي حقل آخر — يمنع القفز بالأرقام أو تصفيرها (5.1.2).
+//  [P0] إنشاء طلبات المتجر: تحقق صريح من الحالة الابتدائية وحقول ERP
+//       والقيم الرقمية — لا يُقبل طلب مُسبق التنفيذ أو مُعدل الأرقام
+//       (5.1.1/3). الإجماليات المالية تُعاد حسبتها من بيانات المنتج
+//       عند التنفيذ (StoreErpService) لا من قيم العميل.
+//  [4.3] تضييق المسارات الواسعة: feedback وpending_notifications
+//       وطلبات الانضمام (teams members) — لصاحب الطلب أو المشرفين فقط.
+//  [4.3] توحيد مصدر العضوية: مشرف (groups.admins) أو عضو معتمد
+//       (groups.members أو teams/{gid}/members بـ confirm=true).
+//       طلب الانضمام غير المعتمد لا يمنح أي وصول لبيانات المجموعة،
+//       ولا يستطيع العضو اعتماد نفسه (confirm للمشرف فقط).
+//  [5.2] السندات والشيكات والقيود المتكررة: لا حذف بعد الاعتماد —
+//       السند يُلغى بقيد عكسي موثق، والشيك لا يُحذف إلا وهو باليد،
+//       والمتكرر لا يُحذف إلا إذا لم يُنفذ أبداً.
+//  [5.2] عكس الإقفال والاستعادة: بقيود عكسية وسجل حالات دائم —
+//       لا حذف للقيود ولا لسجل الإقفال (allow delete: if false).
+//  — إضافة مسارات التهيئة (bootstrap) لإنشاء المجموعة دفعة واحدة:
+//       معرّف المجموعة عشوائي غير قابل للتنبؤ، والمسارات المحمية
+//       تظل تتطلب وجود مستند المجموعة أولاً.
+// ============================================================
+// إصلاحات المراجعة الثالثة (Servexia Evaluation Report — 20 ديسمبر 2026):
+//  [H3] القيود: لا إنشاء إلا متوازناً (totalDebit == totalCredit > 0)
+//       وبسطرين على الأقل وتاريخ نص ISO، ولا تاريخ ضمن فترة مقفلة
+//       (lockedUntil في جذر accounting — يُحدّث عند الإقفال وعكسه).
+//  [H3] جذر accounting: العدادات (lastEntryNumber/lastVoucherNumber)
+//       لا تُكتب إلا بزيادة +1 بالضبط، وlockedUntil لصاحب الإقفال فقط.
+//  [H2] حقول الاشتراك والباقة (expiredAt/status/maxGroups/id/…)
+//       لا تُكتب من العميل إطلاقاً — خادمياً عبر Cloud Functions فقط.
+//  [H2] المشرف لا يستطيع كتابة حقول الاشتراك في مجموعته.
+//  [L3] auditLog: الكاتب يجب أن يكون عضواً معتمداً في المجموعة —
+//       لا تلويث سجل مجموعة أخرى بمطابقة performedBy فقط.
+//  [L4] أدمن المنصة: Custom Claims (admin) أو قائمة adminUids في
+//       admins/masry — الثابت القديم للترحيل فقط ثم يُزال.
+//  [M7] مسار المجاميع الشهرية accounting/{gid}/monthlyTotals.
+// ============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------- دوال مساعدة ----------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // بيانات مستند المجموعة (تُقرأ مرة واحدة وتُخزّن مؤقتاً لكل طلب)
+    function groupsDoc(gid) {
+      return get(/databases/$(database)/documents/groups/$(gid)).data;
+    }
+
+    // هل المستخدم مشرف المجموعة؟ (groups.admins)
+    // [ملاحظة] القواعد لا تدعم عامل ?? — التحقق بـ 'in' أولاً
+    function isGroupAdmin(gid) {
+      return signedIn()
+        && ('admins' in groupsDoc(gid))
+        && request.auth.uid in groupsDoc(gid).admins;
+    }
+
+    // [إصلاح 4.3 — مصدر موحد للعضوية المعتمدة]:
+    //   1. مشرف ضمن groups/{gid}.admins، أو
+    //   2. عضو معتمد ضمن groups/{gid}.members، أو
+    //   3. عضو معتمد في teams/{gid}/members/{uid} بـ confirm == true.
+    // طلب الانضمام (confirm == false) لا يمنح أي وصول.
+    function isGroupMember(gid) {
+      return signedIn() && (
+        isGroupAdmin(gid)
+        || (('members' in groupsDoc(gid))
+            && request.auth.uid in groupsDoc(gid).members)
+        || (exists(/databases/$(database)/documents/teams/$(gid)/members/$(request.auth.uid))
+            && get(/databases/$(database)/documents/teams/$(gid)/members/$(request.auth.uid)).data.confirm == true)
+      );
+    }
+
+    // علم صلاحية منفصل لكل مجموعة (نفس نمط صلاحيات التطبيق)
+    function hasPermission(gid, permKey) {
+      return isGroupAdmin(gid)
+        || (signedIn()
+            && exists(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid))
+            && permKey in get(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)).data
+            && get(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)).data[permKey] == true);
+    }
+
+    // أدمن المنصة: [إصلاح L4 — تقرير المراجعة الثالثة] +
+    // [إصلاح L7 — تقرير المراجعة الشاملة] ثلاثة مسارات فقط:
+    //   1. Custom Claim: auth.token.admin == true (الأفضل — تُضبط من
+    //      الخادم: admin.auth().setCustomUserClaims(uid, {admin: true}))
+    //   2. قائمة معرّفات في admins/masry.adminUids (تُدار بلا نشر قواعد)
+    //   3. البريد ضمن admins/masry.admins
+    // أُزيل المعرّف الثابت القديم نهائياً — أضفه مرة واحدة إلى
+    // admins/masry.adminUids (أو Custom Claim) قبل نشر هذا الإصدار.
+    function isPlatformAdmin() {
+      let adminsDoc = get(/databases/$(database)/documents/admins/masry).data;
+      return signedIn() && (
+        ('admin' in request.auth.token
+            && request.auth.token.admin == true)
+        || ('email' in request.auth.token
+            && 'admins' in adminsDoc
+            && request.auth.token.email in adminsDoc.admins)
+        || ('adminUids' in adminsDoc
+            && request.auth.uid in adminsDoc.adminUids)
+      );
+    }
+
+    // ---------------- المجموعات والمستخدمون ----------------
+
+    match /groups/{gid} {
+      // يدعم استعلام التطبيق: groups.where('members', arrayContains: uid)
+      // يجب أن تكون قاعدة القراءة قابلة للإثبات لكل مستند في الاستعلام.
+      allow read: if signedIn()
+        && (
+          (('members' in resource.data)
+              && request.auth.uid in resource.data.members)
+          || (('admins' in resource.data)
+              && request.auth.uid in resource.data.admins)
+        );
+      // [إصلاح H2 — تقرير المراجعة الشاملة] إنشاء المجموعات صار عبر
+      // الدالة السحابية createGroup فقط: تتحقق من الاشتراك (expiredAt)
+      // وعدد المجموعات ضد maxGroups ثم تنشئ المجموعة وكل جذور التهيئة
+      // (teams/attendance/inventory/tasks/employees_permissions) خادمياً.
+      // Admin SDK يتجاوز القواعد فلا يحتاج العميل أي استثناء هنا.
+      allow create: if false;
+      // [إصلاح H2] المشرف يدير مجموعته لكن دون حقول الاشتراك
+      // (willDeleteAt تُكتب من الخادم عند التحقق من الدفع فقط،
+      // وحقول الحدود تُقرأ من مستند المستخدم الذي لا يكتبه العميل)
+      allow update, delete: if isGroupAdmin(gid)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['willDeleteAt', 'maxGroups', 'maxInventoryItems',
+                      'maxInvoicesPerMonth', 'maxAssets', 'maxMembers',
+                      'expiredAt', 'status', 'subscriptionProductId',
+                      'subscriptionUpdatedAt']);
+    }
+
+    match /users/{uid} {
+      // [إصلاح H2 — تقرير المراجعة الثالثة] ملف المستخدم يقرؤه ويكتب
+      // بياناته العادية (اللغة، الصورة، الإعدادات) صاحبه فقط — لكن
+      // حقول الاشتراك والباقة **لا تُكتب من العميل إطلاقاً**: تُكتب
+      // خادمياً عبر Cloud Functions (verifyGooglePlayPurchase /
+      // startFreeTrial) التي تتجاوز القواعد. المنع يشمل id (معرّف
+      // الباقة) لأن تحديده يغيّر حدود الخطة مستنداً إلى plans.
+      // [ملاحظة] قراءة مستند المستخدم تبقى لصاحبه كما كانت.
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && !request.resource.data.diff({}).affectedKeys()
+             .hasAny(['id', 'status', 'expiredAt', 'maxGroups',
+                      'maxInventoryItems', 'maxInvoicesPerMonth',
+                      'maxAssets', 'maxMembers',
+                      'subscriptionProductId', 'subscriptionUpdatedAt',
+                      'willDeleteAt', 'trialStartedAt']);
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['id', 'status', 'expiredAt', 'maxGroups',
+                      'maxInventoryItems', 'maxInvoicesPerMonth',
+                      'maxAssets', 'maxMembers',
+                      'subscriptionProductId', 'subscriptionUpdatedAt',
+                      'willDeleteAt', 'trialStartedAt']);
+      allow delete: if false;
+    }
+
+    // [إصلاح 4.3] طلبات الانضمام: تقليدية — يقدمها صاحبها باسمه فقط،
+    // ويديرها مشرف المجموعة المستهدفة. (تستخدمها نسخ المنصات الأخرى؛
+    // في هذا التطبيق طلب الانضمام الفعلي هو teams members بـ confirm=false)
+    match /joinRequests/{docId} {
+      allow read: if signedIn()
+        && (isPlatformAdmin()
+            || resource.data.userId == request.auth.uid
+            || isGroupAdmin(resource.data.groupId));
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update, delete: if signedIn()
+        && (isPlatformAdmin() || isGroupAdmin(resource.data.groupId));
+    }
+
+    match /employees_permissions/{gid} {
+      // جذر الصلاحيات: ينشأ مع تهيئة المجموعة (خادمياً عبر createGroup)
+      // ويديره مشرفها — [إصلاح H2] لا إنشاء ذاتي للصلاحيات من العميل
+      allow read: if isGroupMember(gid);
+      allow create: if false;
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /items/{uid} {
+        // الأعضاء يقرؤون صلاحياتهم فقط؛ المشرف يوزعها
+        allow read: if signedIn()
+          && (request.auth.uid == uid || isGroupAdmin(gid));
+        // [إصلاح H2] المشرف فقط يمنح الصلاحيات (إزالة استثناء التهيئة
+        // الذاتي — منح الذات صلاحياتها يتم الآن خادمياً في createGroup)
+        allow create: if isGroupAdmin(gid);
+        allow update: if isGroupAdmin(gid);
+        allow delete: if isGroupAdmin(gid);
+      }
+    }
+
+    // ---------------- بيانات المجموعة التشغيلية ----------------
+
+    match /invoices/{gid} {
+      // الجذر التجميعي (يحمل lastInvoiceNumber): ينشأ مع أول فاتورة
+      allow read: if isGroupMember(gid);
+      allow create, update: if hasPermission(gid, 'الفواتير والمشتريات')
+        || hasPermission(gid, 'إدخال القيود المحاسبية');
+      allow delete: if isGroupAdmin(gid);
+
+      match /items/{invoiceId} {
+        allow read: if isGroupMember(gid);
+        allow create: if hasPermission(gid, 'الفواتير والمشتريات') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        // [إصلاح M3 — تقرير المراجعة الشاملة] الفاتورة المرحّلة (لها
+        // قيد auto_{invoiceId}) مقفلة مالياً من السيرفر: لا تعديل إلا
+        // حقول الإلغاء الموثق (cancelInvoice) ولا حذف نهائياً — التصحيح
+        // بمرتجع أو إلغاء بقيد عكسي. غير المرحّلة تُعدّل وتُحذف كما كان.
+        allow update: if (hasPermission(gid, 'الفواتير والمشتريات')
+            || hasPermission(gid, 'إدخال القيود المحاسبية'))
+          && (
+            !exists(/databases/$(database)/documents/accounting/$(gid)/journalEntries/$('auto_' + invoiceId))
+            || request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['isCancelled', 'cancelledAt', 'cancelledBy',
+                           'cancelReason', 'cancelEntryId', 'notes',
+                           'returnedQuantities', 'returnIds',
+                           'totalPaidInstallments', 'updatedAt'])
+          );
+        allow delete: if isGroupAdmin(gid)
+          && hasPermission(gid, 'إدخال القيود المحاسبية')
+          && !exists(/databases/$(database)/documents/accounting/$(gid)/journalEntries/$('auto_' + invoiceId));
+      }
+    }
+
+    match /inventory/{gid} {
+      // الجذر التجميعي: ينشأ مع تهيئة المجموعة خادمياً (createGroup)
+      allow read: if isGroupMember(gid);
+      allow create: if false;
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /items/{itemId} {
+        // [إصلاح داعم لملاحظة C1/C5] منتجات المتجر المعروضة
+        // (isInStore == true) تُقرأ للزوار في واجهة المتجر العامة —
+        // بدون هذا لا يستطيع أي عميل غير عضو تصفّح المنتجات أصلاً.
+        // لا يزال تعديل بيانات التكلفة مقصوراً على الأعضاء.
+        allow read: if isGroupMember(gid)
+          || resource.data.isInStore == true;
+        // [إصلاح M4 — تقرير المراجعة الشاملة] فصل الصلاحيات:
+        //  - إضافة صنف: create فقط (لا تعديل كميات ولا حذف)
+        //  - المخازن/القيود: تعديل وإدارة كاملة
+        //  - المتجر الإلكتروني: تعديل الكمية فقط (خصم/زيادة تنفيذ ERP)
+        //  - الحذف: للمخازن فقط
+        allow create: if hasPermission(gid, 'المخازن')
+          || hasPermission(gid, 'إضافة صنف مخزني')
+          || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow update: if hasPermission(gid, 'المخازن')
+          || hasPermission(gid, 'إدخال القيود المحاسبية')
+          || (hasPermission(gid, 'المتجر الإليكتروني')
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['quantity']));
+        allow delete: if hasPermission(gid, 'المخازن');
+
+        // حركات المخزون المرتبطة بصنف — سجل تاريخي
+        match /movements/{movementId} {
+          allow read: if isGroupMember(gid);
+          allow create: if hasPermission(gid, 'المخازن') || hasPermission(gid, 'الفواتير والمشتريات') || hasPermission(gid, 'إدخال القيود المحاسبية') || hasPermission(gid, 'المتجر الإليكتروني');
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    match /customersSuppliers/{gid} {
+      allow read: if isGroupMember(gid);
+      allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /items/{partyId} {
+        allow read: if isGroupMember(gid);
+        allow write: if hasPermission(gid, 'العملاء والموردين');
+      }
+    }
+
+    match /assets/{gid} {
+      allow read: if isGroupMember(gid);
+      allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /items/{assetId} {
+        allow read: if isGroupMember(gid);
+        allow write: if hasPermission(gid, 'الأصول والمعدات') || hasPermission(gid, 'إضافة أصل أو معدة');
+
+        match /works/{workId} {
+          allow read: if isGroupMember(gid);
+          allow write: if hasPermission(gid, 'الأصول والمعدات') || hasPermission(gid, 'إضافة أصل أو معدة');
+        }
+      }
+    }
+
+    match /teams/{gid} {
+      allow read: if isGroupMember(gid);
+      // [إصلاح H2] الجذر ينشأ خادمياً ضمن دفعة createGroup
+      allow create: if false;
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /members/{uid} {
+        allow read: if isGroupMember(gid);
+        // [إصلاح 4.3 + H2] طلب الانضمام: العضو ينشئ ملفه بنفسه بحالة
+        // غير معتمدة فقط (confirm=false)، أو المشرف يضيف معتمداً.
+        // (استثناء تهيئة المنشئ أُزيل — يتم الآن خادمياً في createGroup)
+        allow create: if signedIn() && (
+              isGroupAdmin(gid)
+              || (request.auth.uid == uid
+                  && (!('confirm' in request.resource.data)
+                      || request.resource.data.confirm == false))
+            );
+        // العضو يعدّل ملفه الشخصي فقط ودون حقل الاعتماد (لا اعتماد ذاتي)؛
+        // الاعتماد والحذف الإداري للمشرف فقط
+        // [إصلاح M6] fcmTokens: يحدّث العضو توكنات جهازه لإرسال
+        // إشعارات المجموعة إلى الأجهزة بدل topic عام قابل للاشتراك
+        // بلا عضوية (يرجع sendGroupNotification في functions/index.js)
+        allow update: if isGroupAdmin(gid)
+          || (signedIn() && request.auth.uid == uid
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['name', 'job', 'phone', 'photoURL', 'faceImageUrl', 'userGmail', 'fcmTokens']));
+        // المشرف يحذف (رفض طلب)؛ والعضو يسحب طلبه غير المعتمد فقط
+        allow delete: if isGroupAdmin(gid)
+          || (signedIn() && request.auth.uid == uid
+              && resource.data.confirm != true);
+      }
+    }
+
+    match /tasks/{gid} {
+      allow read: if isGroupMember(gid);
+      allow create: if false; // ينشأ خادمياً مع تهيئة المجموعة (createGroup)
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /items/{taskId} {
+        allow read: if isGroupMember(gid);
+        // [إصلاح M4 — تقرير المراجعة الشاملة] فصل الصلاحيات:
+        //  - إنشاء/حذف: صاحب صلاحية إضافة مهمة (أو المشرف)
+        //  - التعديل (إضافة الأعمال/الإنهاء): إضافة مهمة أو إنهاء المهام
+        //  - إنهاء المهام لم تعد تسمح بالحذف
+        allow create: if hasPermission(gid, 'إضافة مهمة') || isGroupAdmin(gid);
+        allow update: if hasPermission(gid, 'إضافة مهمة')
+          || hasPermission(gid, 'إنهاء المهام')
+          || isGroupAdmin(gid);
+        allow delete: if hasPermission(gid, 'إضافة مهمة') || isGroupAdmin(gid);
+      }
+    }
+
+    match /attendance/{gid} {
+      // [إصلاح H2/C4] الجذر ينشأ خادمياً مع دفعة createGroup — لم يعد
+      // العميل يعيد كتابته عند كل تسجيل حضور (كان يفشل لغير المشرف)
+      allow read: if isGroupMember(gid);
+      allow create: if false;
+      allow update, delete: if isGroupAdmin(gid);
+
+      match /records/{recordId} {
+        allow read: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid);
+        // [إصلاح H3 — تقرير المراجعة الشاملة] إنشاء السجلات صار عبر
+        // الدالة السحابية recordAttendance فقط: تربط memberId بهوية
+        // المتصل (لا تزوير لزميل)، وتستخدم وقت السيرفر، وتفحص النطاق
+        // الجغرافي المضبوط، وتعيد حساب بصمة الوجه خادمياً (H4).
+        allow create: if false;
+        // التعديل اليدوي لأصحاب صلاحية الحضور — مع تثبيت هوية
+        // العضو ويوم السجل (لا تغيير memberId/date من العميل)
+        allow update: if (hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid))
+          && request.resource.data.memberId == resource.data.memberId
+          && request.resource.data.date == resource.data.date;
+        allow delete: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid);
+      }
+    }
+
+    // ---------------- النظام المحاسبي ----------------
+
+    // [إصلاح H3] حالة جذر المحاسبة **بعد** العملية الحالية —
+    // تُستخدم لقراءة lockedUntil حتى في دفعة التهيئة التي تنشئ الجذر
+    // وقيده الافتتاحي معاً
+    function accountingRootAfter(gid) {
+      return getAfter(/databases/$(database)/documents/accounting/$(gid)).data;
+    }
+
+    // [إصلاح H3] هل القيد مقبول خادمياً؟ توازن + سطور + تاريخ نص
+    // + ليس على فترة مقفلة (ما عدا صاحب الإقفال والاستعادة الذي
+    // يعمل على التاريخ المالي كله — استعادة/عكس)
+    //
+    // [إصلاح القسم 5 — تقرير v3 Update] يوم الإقفال نفسه مقفول
+    // بالكامل: lockedUntil يُخزن بصيغة yyyy-MM-dd بينما تاريخ القيد
+    // ISO كامل بوقت — فقيد بتاريخ يوم الإقفال نفسه كان يمر لأن
+    // '2026-11-30T15:00' أكبر نصياً من '2026-11-30'. الآن يُرفض أي
+    // قيد تاريخه يبدأ ببادئة يوم الإقفال (matches '^lu') أو قبله —
+    // الفترة مفتوحة من اليوم التالي فقط، متسقاً مع فحص التطبيق
+    // (isDateWithinLock في AccountingService).
+    function validEntryCreation(gid) {
+      // [إصلاح P1-6 — مراجعة Servexia] ملاحظة هندسية موثقة:
+      // جرّبنا إضافة تحقق شكلي من كل سطر قيد عبر ماكرو CEL
+      // (lines.all(l, l is map && ...)) — لكن الاختبار بالمحاكي أثبت
+      // أن أي ماكرو list داخل هذه الدالة يُفشل إنشاء القيود لمستخدم
+      // يصل للصلاحية عبر مستند employees_permissions (مسار المحاسب
+      // الرئيسي) بينما يعمل للمشرف المباشر — سلوك غير مقبول في
+      // الإنتاج. لذلك يبقى التحقق الخادمي من الشكل الكامل للسطور في
+      // مهمة SEC-4 (Cloud Function Trigger على journalEntries)
+      // ضمن خطة التنفيذ، وتحتفظ القواعد بفحوص التوازن والشكل والتاريخ
+      // المقفول الموجودة أصلاً.
+      let data = request.resource.data;
+      let root = accountingRootAfter(gid);
+      let balanced = data.totalDebit is number
+        && data.totalCredit is number
+        && data.totalDebit > 0
+        && data.totalDebit == data.totalCredit;
+      let shaped = data.lines is list
+        && data.lines.size() >= 2
+        && data.date is string;
+      let notLocked = !('lockedUntil' in root)
+        || root.lockedUntil == ''
+        || (data.date > root.lockedUntil
+            && !data.date.matches('^' + root.lockedUntil));
+      return balanced && shaped && notLocked;
+    }
+
+    function validEntryCreationWithUnlock(gid) {
+      let data = request.resource.data;
+      return data.totalDebit is number
+        && data.totalCredit is number
+        && data.totalDebit > 0
+        && data.totalDebit == data.totalCredit
+        && data.lines is list
+        && data.lines.size() >= 2
+        && data.date is string;
+    }
+
+    // كل عدّاد **مُعدَّل فعلاً** يجب أن يزيد بمقدار 1 بالضبط [H3]
+    // (request.resource.data في التحديث هي المستند المدمج كاملاً —
+    // لذا نعتمد على affectedKeys() لتمييز العدادات المتغيرة)
+    function countersIncrementByOne() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let keys = request.resource.data.diff(resource.data).affectedKeys();
+      let entryOk = !keys.hasAny(['lastEntryNumber'])
+        || (after.lastEntryNumber
+            == ((('lastEntryNumber' in before)
+                    ? before.lastEntryNumber : 0) + 1));
+      let voucherOk = !keys.hasAny(['lastVoucherNumber'])
+        || (after.lastVoucherNumber
+            == ((('lastVoucherNumber' in before)
+                    ? before.lastVoucherNumber : 0) + 1));
+      return entryOk && voucherOk;
+    }
+
+    match /accounting/{gid} {
+      // الجذر: قراءة للأعضاء؛ الكتابة مقيدة بدقة [إصلاح H3]:
+      //  (أ) إنشاء عند التفعيل (تهيئة الدليل)
+      //  (ب) زيادة العدادات +1 بالضبط لصاحب إدخال القيود
+      //  (ج) lockedUntil (+ترقيم قيد الإقفال) لصاحب الإقفال والاستعادة
+      //  [إصلاح H8] أُزيل فرع الكتابة الواسعة للاستعادة (د) — صارت
+      //  عبر الدالة السحابية restoreAccountingBackup الموثقة
+      allow read: if isGroupMember(gid);
+      allow create: if hasPermission(gid, 'إدخال القيود المحاسبية')
+        || hasPermission(gid, 'الإقفال والاستعادة');
+      allow update: if signedIn() && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['lastEntryNumber', 'lastVoucherNumber'])
+          && hasPermission(gid, 'إدخال القيود المحاسبية')
+          && countersIncrementByOne()
+        ) || (
+          request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['lockedUntil', 'lastEntryNumber'])
+          && hasPermission(gid, 'الإقفال والاستعادة')
+          && countersIncrementByOne()
+        )
+      );
+      // [إصلاح H8 — تقرير المراجعة الشاملة] أُزيل الفرع المفتوح الذي
+      // كان يمنح صاحب الإقفال والاستعادة كتابة جذر المحاسبة بأي حقول
+      // (تعديل العدادات بحرية) — الاستعادة الآن عبر الدالة السحابية
+      // restoreAccountingBackup الموثقة في سجل التدقيق (Admin SDK
+      // يتجاوز القواعد فلا يحتاج أي استثناء هنا).
+      allow delete: if false;
+
+      match /accounts/{code} {
+        allow read: if isGroupMember(gid);
+        allow write: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          || hasPermission(gid, 'الإقفال والاستعادة');
+      }
+
+      match /journalEntries/{entryId} {
+        allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        // [إصلاح H3] الإنشاء يتطلب قيداً متوازناً وتاريخاً خارج الفترة
+        // المقفلة — فرض خادمي لا يعتمد على التطبيق. صاحب الإقفال
+        // والاستعادة يعمل على التاريخ المالي كله (استعادة نسخ قديمة
+        // داخل فترات مقفلة) بشرط التوازن نفسه.
+        // [تنبيه تدقيبي — تقرير v3 Update قسم 5]: إعفاء صاحب الإقفال
+        // من فحص القفل قابل للتجاوز من عميل معدّل يملك الصلاحية —
+        // مفهوم لأجل الاستعادة، لكن أي قيود جديدة يكتبها هذا المسار
+        // تظهر في سجل التدقيق (AuditService) وتراجَع دورياً من مشرف
+        // المنصة (شاشة سجل التدقيق تفلتر حسب المنفذ والحساب).
+        allow create: if (
+              hasPermission(gid, 'إدخال القيود المحاسبية')
+              && validEntryCreation(gid)
+            ) || (
+              hasPermission(gid, 'الإقفال والاستعادة')
+              && validEntryCreationWithUnlock(gid)
+            );
+        // تعديل محدود للوصف/المرجع فقط؛ أو إبطال موثق بقيد عكسي
+        // (isVoided...) دون المساس بسطور القيد نفسها.
+        // [إصلاح H8 — تقرير المراجعة الشاملة] أُزيل فرع صاحب الإقفال
+        // الواسع الذي كان يعيد كتابة سطور وتواريخ وأرقام أي قيد من
+        // العميل (يضعف سجل التدقيق) — الاستعادة بكل كتاباتها صارت عبر
+        // الدالة السحابية restoreAccountingBackup الموثقة.
+        allow update: if (
+              hasPermission(gid, 'إدخال القيود المحاسبية')
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['description', 'reference', 'createdByName'])
+            ) || (
+              hasPermission(gid, 'إدخال القيود المحاسبية')
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['isVoided', 'voidedAt', 'voidedBy',
+                             'voidReason', 'reversalEntryId'])
+              && request.resource.data.isVoided == true
+            );
+        // [إصلاح P0 — التقرير] القيود لا تُحذف نهائياً: العكس فقط
+        allow delete: if false;
+      }
+
+      // [إصلاح M7 — تقرير المراجعة الثالثة] المجاميع الشهرية:
+      // تُكتب داخل معاملة إنشاء القيود (صلاحية الإدخال) أو عند
+      // إعادة البناء بعد الاستعادة (الإقفال والاستعادة) — وتُقرأ
+      // لمن يقرأ القيود (تقارير مالية) مع رجوع آمن في الكود.
+      //
+      // [إصلاح N4 — تقرير v3 Update] كانت الكتابة مسموحة لصلاحية
+      // "التقارير المالية" أيضاً — وهي صلاحية **قراءة فقط**، فيمكن
+      // لمن يملكها تعديل الأرقام التي يقرأها الآخرون (التقارير تقرأ
+      // من هذه المستندات). الآن الكتابة لصلاحية إدخال القيود (كتابة
+      // القيد ومجاميعه في المعاملة نفسها) أو الإقفال والاستعادة
+      // (إعادة البناء) فقط — مع تحقق شكلي: مستندات الأشهر شكلها
+      // {totals: map, updatedAt} ومستند _meta {built, builtAt,
+      // sourceEntries}. كتابات المعاملات تستخدم FieldValue.increment
+      // فتظهر في request.resource كحالة ما بعد الكتابة المدموجة.
+      match /monthlyTotals/{docId} {
+        allow read: if hasPermission(gid, 'التقارير المالية')
+          || hasPermission(gid, 'إدخال القيود المحاسبية')
+          || hasPermission(gid, 'الإقفال والاستعادة');
+        allow write: if (hasPermission(gid, 'إدخال القيود المحاسبية')
+            || hasPermission(gid, 'الإقفال والاستعادة'))
+          && (docId == '_meta'
+              ? request.resource.data.keys()
+                   .hasOnly(['built', 'builtAt', 'sourceEntries'])
+              : (!('totals' in request.resource.data)
+                  || request.resource.data.totals is map));
+      }
+
+      match /vouchers/{voucherId} {
+        allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow create: if hasPermission(gid, 'إدخال القيود المحاسبية');
+        // [إصلاح 5.2] لا حذف لسند مرحّل (له قيد) — الإلغاء بقيد عكسي
+        // موثق عبر cancelVoucher؛ الحذف فقط لسند لم يُرحّل قيده
+        allow update: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['isCancelled', 'cancelledAt', 'cancelledBy',
+                         'cancelReason', 'cancelEntryId', 'notes']);
+        allow delete: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          && (!('entryId' in resource.data) || resource.data.entryId == '');
+      }
+
+      match /checks/{checkId} {
+        allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow create: if hasPermission(gid, 'إدخال القيود المحاسبية');
+        // تحديث الحالة يولّد قيداً موازياً — حقول الحالة فقط
+        allow update: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'settleEntryId', 'notes']);
+        // [إصلاح 5.2] لا حذف إلا لشيك ما زال باليد (لم يُعتمد بعد)
+        allow delete: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          && resource.data.status == 'pending';
+      }
+
+      match /recurring/{id} {
+        allow read: if isGroupMember(gid);
+        allow write: if hasPermission(gid, 'إدخال القيود المحاسبية');
+        // [إصلاح 5.2] لا حذف لقيد متكرر نُفذ فعلاً — أوقفه بدلاً من حذفه
+        allow delete: if hasPermission(gid, 'إدخال القيود المحاسبية')
+          && (!('lastRunAt' in resource.data) || resource.data.lastRunAt == null);
+      }
+
+      match /closings/{closingId} {
+        allow read: if isGroupMember(gid);
+        // [إصلاح P0 — التقرير] الإقفال وعكسه صلاحية إدارية منفصلة؛
+        // سجل الإقفال لا يُحذف — يُعكس بحالة معكوسة دائمة
+        allow create: if hasPermission(gid, 'الإقفال والاستعادة');
+        allow update: if hasPermission(gid, 'الإقفال والاستعادة');
+        allow delete: if false;
+      }
+
+      match /backups/{backupId} {
+        allow read: if isGroupMember(gid);
+        allow create: if hasPermission(gid, 'إدخال القيود المحاسبية') || hasPermission(gid, 'الإقفال والاستعادة');
+        // حذف النسخ صلاحية إدارية؛ لا تعديل بعد الإنشاء (سجل دائم)
+        allow update: if false;
+        allow delete: if hasPermission(gid, 'الإقفال والاستعادة');
+      }
+
+      // [خطة 8] سجل التدقيق: كتابة create فقط، لا تعديل ولا حذف لأي
+      // مستخدم (حتى المشرف) — الأثر التدقيقي دائم
+      // [إصلاح L3 — تقرير المراجعة الثالثة] الكاتب يجب أن يكون له
+      // علاقة فعلية بالمجموعة: عضوية معتمدة أو صلاحية محاسبية في
+      // employees_permissions — كان يكفي مطابقة performedBy ل uid
+      // فيمكن لمستخدم مسجل تلويث سجل مجموعة أخرى دون عضوية.
+      match /auditLog/{eventId} {
+        allow read: if isGroupMember(gid)
+          || (signedIn()
+              && exists(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)));
+        allow create: if signedIn()
+          && request.resource.data.performedBy == request.auth.uid
+          && (isGroupMember(gid)
+              || exists(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)));
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------- خصوصية بصمة الوجه [P2-10] ----------------
+
+    match /faceEmbedding/{gid} {
+      // جذر تجميعي (طابع زمني فقط): يُنشأ خادمياً مع المجموعة.
+      // [إصلاح M5 — تقرير المراجعة الشاملة] كان أي مستخدم مسجل يستطيع
+      // كتابة جذر أي مجموعة — الآن كتابته لأعضاء المجموعة فقط.
+      allow read: if isGroupMember(gid);
+      allow create, update: if isGroupMember(gid);
+      allow delete: if isGroupAdmin(gid);
+
+      match /users/{uid} {
+        // بصمة الوجه: صاحبها والمشرفون فقط
+        allow read, write: if signedIn()
+          && (request.auth.uid == uid || isGroupAdmin(gid));
+      }
+    }
+
+    match /faceConsent/{gid}/users/{uid} {
+      // سجل الموافقة على بيانات الوجه: صاحبه فقط (تسجيل/سحب/حذف)
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ---------------- المتجر الإلكتروني ----------------
+
+    // [إصلاح P1-6 — مراجعة Servexia] توكنات أجهزة المتجر تصبح خاصة:
+    // سجل جهاز لكل متجر (deviceToken) لا يقرؤه ولا يكتبه إلا مشرف
+    // المجموعة — تقرؤه الدوال السحابية عبر Admin SDK (يتجاوز القواعد).
+    // كان التوكن حقلاً داخل stores/{gid} المكشوف للعامة للقراءة.
+    match /storeDevices/{gid} {
+      allow read, write: if isGroupAdmin(gid);
+    }
+
+    match /stores/{gid} {
+      // إعداد المتجر: قراءة عامة للزوار (صفحة المتجر العامة)، تعديل للمشرف.
+      // [إصلاح P1-6] يُمنع تخزين توكن جهاز غير فارغ في المستند العام —
+      // التوكنات مكانها storeDevices/{gid} فقط (توافق خلفي للحقل الفارغ).
+      allow read: if true;
+      allow write: if isGroupAdmin(gid)
+        && request.resource.data.get('deviceToken', '') == '';
+    }
+
+    match /store_products/{gid}/items/{productId} {
+      // منتجات المتجر: قراءة عامة (تسوق)، إدارة للمصرح لهم
+      allow read: if true;
+      allow write: if hasPermission(gid, 'المتجر الإليكتروني');
+    }
+
+    match /store_orders/{gid}/items/{orderId} {
+      // الطلبات: العميل يقرأ طلباته فقط وينشئ طلباته؛ الإدارة للمصرح لهم
+      allow read: if hasPermission(gid, 'المتجر الإليكتروني')
+        || (signedIn() && resource.data.customerId == request.auth.uid);
+      // [إصلاح P0] إنشاء نظيف فقط: الحالة الابتدائية pending، الدفع
+      // منطقي، ودون تزوير حقول ERP أو المطالبة بتنفيذ مجاني.
+      // (الإجماليات المعتمدة تُحسب من بيانات المنتج عند التنفيذ في
+      // StoreErpService — قيم العميل لا تدخل الدفاتر أبداً)
+      // [إصلاح M2 + M5 — تقرير المراجعة الشاملة] إنشاء الطلبات صار عبر
+      // الدالة السحابية placeStoreOrder فقط: تتحقق من الكميات (أكبر من
+      // صفر) وتسعّر من بيانات المنتج الرسمية في المخزون، ولا تقبل
+      // paymentStatus=paid من العميل، وتولّد رقم الطلب على العداد
+      // خادمياً (فلا يزيد أي عميل عداد متجرٍ ولا يقفز بالأرقام).
+      allow create: if false;
+      // [إصلاح C5 — تقرير المراجعة الشاملة] العميل يستطيع إلغاء طلبه
+      // هو فقط: من pending إلى cancelled وبحقول محددة — أو إدارة المتجر
+      // تحدّث الحالة كاملة كالمعتاد.
+      allow update: if hasPermission(gid, 'المتجر الإليكتروني')
+        || (signedIn()
+            && resource.data.customerId == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'statusHistory', 'cancelledAt',
+                           'cancelReason']));
+      allow delete: if false; // الطلبات سجل تشغيلي دائم
+    }
+
+    // [إصلاح P0 — عدادات أرقام الطلبات]: لا كتابة إلا داخل معاملة توليد
+    // الرقم بزيادة العداد بمقدار 1 بالضبط — يمنع تغيير الأرقام أو القفز
+    // بها أو تصفيرها أو حذفها. الإنشاء الأول يكون بالقيمة 1 فقط.
+    // [إصلاح M5 — تقرير المراجعة الشاملة] عدادات أرقام الطلبات صارت
+    // خادمية بالكامل (تولّد داخل معاملة placeStoreOrder) — لا وصول
+    // للعميل. Admin SDK يتجاوز القواعد.
+    match /counters/{storeId} {
+      allow read, write: if false;
+    }
+
+    // ---------------- الإدارة والاشتراكات ----------------
+
+    // [إصلاح H6 — تقرير المراجعة الشاملة] مجموعة admins (قائمة المديرين
+    // وأسميلاتهم ومعرفاتهم) لم تعد عامة — قراءتها لأدمن المنصة فقط.
+    // إعدادات الإصدار العامة (versionNo/shareLink/appRun) انتقلت إلى
+    // variables/release (قراءة عامة) — انظر إصلاح splash_screen/sign_in.
+    match /admins/{docId} {
+      allow read: if isPlatformAdmin();
+      allow write: if isPlatformAdmin();
+    }
+
+    match /plans/{planId} {
+      allow read: if true;
+      // الباقات تُدار من أدمن المنصة (أو الخادم) فقط
+      allow write: if isPlatformAdmin();
+    }
+
+    match /subscriptions/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false; // تُدار من الخادم فقط (منع التلاعب بالاشتراك)
+    }
+
+    // [متابعة H2 — تقرير v3 Update] ربط رموز الشراء بالحسابات: تُكتب
+    // وتُقرأ من الدوال السحابية فقط (Admin SDK يتجاوز القواعل) — لا
+    // وصول للعملاء إطلاقاً (المعرّف تجزئة SHA-256 للرمز، ولا يُكشف
+    // الرمز نفسه من أي عميل).
+    match /purchaseTokens/{docId} {
+      allow read, write: if false;
+    }
+
+    // [متابعة H2 — تقرير v3 Update] سجل تدقيق عمليات المنصة
+    // (adminSetSubscription وغيرها): يكتبه الخادم فقط، ويقرؤه أدمن
+    // المنصة.
+    match /platform_audit/{docId} {
+      allow read: if isPlatformAdmin();
+      allow write: if false;
+    }
+
+    // [إصلاح 4.3] اقتراحات وشكاوى المستخدمين: ينشئها صاحبها باسمه فقط،
+    // ويقرؤها أدمن المنصة (أو صاحبها)، ولا تعدل بعد الإرسال
+    match /feedback/{docId} {
+      allow read: if signedIn()
+        && (isPlatformAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isPlatformAdmin();
+    }
+
+    // [إصلاح 4.3] إشعارات البث الإدارية (pending_notifications): قراءة
+    // وكتابة لأدمن المنصة فقط — ليست مساراً عاماً بعد الآن
+    match /pending_notifications/{docId} {
+      allow read, write: if isPlatformAdmin();
+    }
+
+    // ---------------- مسارات تشغيلية إضافية (كانت مغلقة قبل هذا الإصدار) ----------------
+
+    // عدادات تسلسل SKU داخل المخزون: تُدار بمعاملة من المصرح لهم
+    match /inventory/{gid}/settings/{docId} {
+      allow read: if isGroupMember(gid);
+      allow write: if hasPermission(gid, 'المخازن')
+        || hasPermission(gid, 'إضافة صنف مخزني')
+        || hasPermission(gid, 'إدخال القيود المحاسبية');
+    }
+
+    // دفتر العملاء والموردين (بنية persons الموازية لـ items)
+    match /customersSuppliers/{gid}/persons/{personId} {
+      allow read: if isGroupMember(gid);
+      allow write: if hasPermission(gid, 'العملاء والموردين');
+    }
+
+    // فهرس ترقيم الأصول: تخصيص أرقام فريدة بمعاملة
+    match /assets/{gid}/numberIndex/{indexId} {
+      allow read: if isGroupMember(gid);
+      allow write: if hasPermission(gid, 'الأصول والمعدات')
+        || hasPermission(gid, 'إضافة أصل أو معدة');
+    }
+
+    // روابط دعوة الويب: ينشئها مشرف المجموعة، ويقرؤها (بـ get فقط)
+    // المستخدم المصادق عند إتمام الانضمام بكود الدعوة.
+    // [إصلاح H5 — تقرير المراجعة الشاملة] أُزيل السرد (list) العام —
+    // كان يكشف أكواد الدعوة ومعرفات المجموعات لأي مستخدم مسجل.
+    match /webInvites/{inviteCode} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if isGroupAdmin(request.resource.data.groupId);
+      allow delete: if isGroupAdmin(resource.data.groupId);
+    }
+
+    // عدادات تحليلات الاستخدام الذاتية: صاحبها فقط
+    match /actions/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // متغيرات المنصة العامة (روابط و إعدادات عامة): قراءة للجميع
+    match /variables/{docId} {
+      allow read: if true;
+      allow write: if isPlatformAdmin();
+    }
+
+    // كل ما لم يُذكر صريحاً: مرفوض (fail-closed)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

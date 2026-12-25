@@ -1,0 +1,31 @@
+# إعدادات التحليل الساكن — Servexia
+# [إصلاح P2-8 + خطة 3-11] تفعيل قواعد flutter_lints التي يفحصها
+# أمر flutter analyze داخل CI.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-raw-types: false
+  errors:
+    # أخطاء حقيقية توقف CI:
+    invalid_annotation_target: ignore
+    missing_required_param: error
+    dead_code: warning
+    unused_import: warning
+  exclude:
+    - build/**
+
+linter:
+  rules:
+    - avoid_print
+    - avoid_empty_else
+    - avoid_single_cascade_in_expression_statements
+    - prefer_const_constructors
+    - prefer_const_declarations
+    - prefer_final_fields
+    - prefer_final_locals
+    - unnecessary_lambdas
+    - unnecessary_string_interpolations
+    - cancel_subscriptions
+    - close_sinks

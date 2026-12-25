@@ -1,0 +1,120 @@
+rules_version = '2';
+
+// ============================================================
+// قواعد أمان Firebase Storage — Servexia (إصدار 2)
+//
+// [إصلاح P0 — تقرير المراجعة 20 ديسمبر 2026]:
+// كانت مسارات المخزون والأصول والمتجر والنسخ الاحتياطية تسمح لأي
+// مستخدم مصادق بالقراءة/الكتابة دون تحقق عضوية المجموعة — ما يعرض
+// بيانات مجموعة أخرى للتسريب أو التلويث. الآن كل مسار يتحقق من
+// العضوية والصلاحية عبر قراءة Firestore عبر الخدمات (cross-service):
+//
+//   users/{gid}/{uid}          → صاحبها فقط (صورة العضو/بصمة الوجه)
+//   inventory/{gid}/...        → قراءة: عضو معتمد؛ كتابة: صلاحية المخازن
+//   assets/{gid}/...           → قراءة: عضو معتمد؛ كتابة: صلاحية الأصول
+//   stores/{gid}/...           → قراءة عامة (واجهة المتجر)؛ كتابة:
+//                                صلاحية المتجر الإلكتروني
+//   accountingBackups/{gid}/…  → قراءة/كتابة: صلاحية "الإقفال
+//                                والاستعادة" فقط (5.1.1)
+//
+// مع بقاء حدود النوع والحجم، والرفض الافتراضي لكل ما لم يُذكر.
+// ============================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ---------------- دوال مساعدة (قراءة Firestore عبر الخدمات) ----------------
+
+    function fsGroupsDoc(gid) {
+      return firestore.get(/databases/(default)/documents/groups/$(gid)).data;
+    }
+
+    function fsIsGroupAdmin(gid) {
+      return request.auth != null
+        && request.auth.uid in (fsGroupsDoc(gid).admins ?? []);
+    }
+
+    // عضوية معتمدة موحدة (نفس تعريف firestore.rules):
+    // مشرف + groups.members + teams members بـ confirm=true
+    function fsIsGroupMember(gid) {
+      return request.auth != null && (
+        fsIsGroupAdmin(gid)
+        || request.auth.uid in (fsGroupsDoc(gid).members ?? [])
+        || (firestore.exists(/databases/(default)/documents/teams/$(gid)/members/$(request.auth.uid))
+            && firestore.get(/databases/(default)/documents/teams/$(gid)/members/$(request.auth.uid)).data.confirm == true)
+      );
+    }
+
+    function fsHasPermission(gid, permKey) {
+      return fsIsGroupAdmin(gid)
+        || (request.auth != null
+            && firestore.exists(/databases/(default)/documents/employees_permissions/$(gid)/items/$(request.auth.uid))
+            && firestore.get(/databases/(default)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)).data[permKey] == true);
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*')
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    function isJson() {
+      return request.resource.contentType == 'application/json'
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    // ---------------- المسارات ----------------
+
+    // صور المستخدمين وبصمة الوجه [P2-10]: صاحبها فقط
+    match /users/{gid}/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && isImage();
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // صور المخزون والمنتجات [P0]: عضوية المجموعة + صلاحية المخازن للكتابة
+    match /inventory/{gid}/{allPaths=**} {
+      allow read: if fsIsGroupMember(gid);
+      allow create, update: if (fsHasPermission(gid, 'المخازن')
+        || fsHasPermission(gid, 'إضافة صنف مخزني')
+        || fsHasPermission(gid, 'إدخال القيود المحاسبية'))
+        && (isImage() || isJson());
+      allow delete: if fsHasPermission(gid, 'المخازن')
+        || fsHasPermission(gid, 'إضافة صنف مخزني');
+    }
+
+    // صور الأصول [P0]: عضوية المجموعة + صلاحية الأصول للكتابة
+    match /assets/{gid}/{allPaths=**} {
+      allow read: if fsIsGroupMember(gid);
+      allow create, update: if (fsHasPermission(gid, 'الأصول والمعدات')
+        || fsHasPermission(gid, 'إضافة أصل أو معدة'))
+        && isImage();
+      allow delete: if fsHasPermission(gid, 'الأصول والمعدات')
+        || fsHasPermission(gid, 'إضافة أصل أو معدة');
+    }
+
+    // صور المتجر العامة (منتجات المتجر) [P0]:
+    // القراءة عامة (واجهة المتجر)؛ الكتابة لصلاحية المتجر فقط
+    match /stores/{gid}/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if fsHasPermission(gid, 'المتجر الإليكتروني')
+        && isImage();
+      allow delete: if fsHasPermission(gid, 'المتجر الإليكتروني');
+    }
+
+    // النسخ الاحتياطية المحاسبية [ملاحظة 3.7 + P0]: JSON فقط،
+    // وقراءة/كتابة لصلاحية "الإقفال والاستعادة" حصراً (5.1.1)
+    match /accountingBackups/{gid}/{fileName} {
+      allow read: if fsHasPermission(gid, 'الإقفال والاستعادة');
+      allow create, update: if fsHasPermission(gid, 'الإقفال والاستعادة')
+        && isJson();
+      allow delete: if fsHasPermission(gid, 'الإقفال والاستعادة');
+    }
+
+    // كل ما لم يُذكر: مرفوض (fail-closed)
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

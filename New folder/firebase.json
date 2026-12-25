@@ -1,0 +1,10 @@
+{
+  "//": "إعداد Firebase لعمليات السطر — [إصلاح P0-3] نشر قواعد الأمان والفهارس: firebase deploy --only firestore:rules,firestore:indexes,storage",
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

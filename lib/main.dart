@@ -1,58 +1,61 @@
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:go_router/go_router.dart';
-import 'package:maintenance/JoinGroup.dart';
-import 'package:maintenance/Store/inventory_item_model.dart';
-import 'package:maintenance/Store/inventory_store_service.dart';
-import 'package:maintenance/Store/store_product_detail_screen.dart';
-import 'package:maintenance/addAsset.dart';
-import 'package:maintenance/addAwarehouseItem.dart';
-import 'package:maintenance/addTask.dart';
-import 'package:maintenance/admin/feedBack.dart';
-import 'package:maintenance/admin/groups.dart';
-import 'package:maintenance/admin/mainAdmin.dart';
-import 'package:maintenance/assets.dart';
-import 'package:maintenance/attendance.dart';
-import 'package:maintenance/createGroup.dart' hide billingService;
+import 'package:maintenance/features/groups/join_group_screen.dart';
+import 'package:maintenance/features/store/inventory_item_model.dart';
+import 'package:maintenance/features/store/inventory_store_service.dart';
+import 'package:maintenance/features/store/store_product_detail_screen.dart';
+import 'package:maintenance/features/assets/add_asset_screen.dart';
+import 'package:maintenance/features/inventory/add_warehouse_item_screen.dart';
+import 'package:maintenance/features/workspace/add_task_screen.dart';
+import 'package:maintenance/features/admin/feedback_screen.dart';
+import 'package:maintenance/features/admin/groups_screen.dart';
+import 'package:maintenance/features/admin/main_admin_screen.dart';
+import 'package:maintenance/features/assets/assets_screen.dart';
+import 'package:maintenance/features/workspace/attendance_screen.dart';
+import 'package:maintenance/features/groups/create_group_screen.dart' hide billingService;
 import 'package:maintenance/firebase_options.dart';
-import 'package:maintenance/homePage.dart';
-import 'package:maintenance/invoiceSettings.dart';
-import 'package:maintenance/joinReq.dart';
-import 'package:maintenance/l10n/locale_controller.dart';
-import 'package:maintenance/customersSuppliers.dart';
-import 'package:maintenance/reportPage.dart';
-import 'package:maintenance/invoicePage.dart';
-import 'package:maintenance/signIn.dart';
-import 'package:maintenance/splashScreen.dart';
-import 'package:maintenance/tasks.dart';
-import 'package:maintenance/teamWork.dart';
-import 'package:maintenance/termsAndConditions.dart';
-import 'package:maintenance/updateVersion.dart';
-import 'package:maintenance/wareHouseItemeMovement.dart';
-import 'package:maintenance/warehouseScreen.dart';
-import 'package:maintenance/workSpace.dart';
-import 'package:maintenance/services/billing_service.dart';
-import 'package:maintenance/Store/store_home_screen.dart';
-import 'package:maintenance/Store/store_dashboard_screen.dart';
-import 'package:maintenance/Store/store_cart_screen.dart';
-import 'package:maintenance/Store/store_setup_screen.dart';
-import 'package:maintenance/Store/select_products_screen.dart';
-import 'package:maintenance/Store/store_orders_screen.dart';
-import 'package:maintenance/Store/store_preview_screen.dart';
-import 'package:maintenance/Store/customer_orders_screen.dart';
-import 'package:maintenance/Store/store_checkout_screen.dart';
-import 'package:maintenance/Store/store_cart_service.dart';
+import 'package:maintenance/features/workspace/home_screen.dart';
+import 'package:maintenance/features/invoices/invoice_settings_screen.dart';
+import 'package:maintenance/features/groups/join_requests_screen.dart';
+import 'package:maintenance/core/localization/locale_controller.dart';
+import 'package:maintenance/features/invoices/customers_suppliers_screen.dart';
+import 'package:maintenance/features/reports/report_page.dart';
+import 'package:maintenance/features/invoices/invoice_page.dart';
+import 'package:maintenance/features/auth/sign_in_screen.dart';
+import 'package:maintenance/features/auth/splash_screen.dart';
+import 'package:maintenance/features/workspace/tasks_screen.dart';
+import 'package:maintenance/features/workspace/teamwork_screen.dart';
+import 'package:maintenance/features/auth/terms_and_conditions_screen.dart';
+import 'package:maintenance/features/settings/update_version_screen.dart';
+import 'package:maintenance/features/inventory/warehouse_item_movement_screen.dart';
+import 'package:maintenance/features/inventory/warehouse_screen.dart';
+import 'package:maintenance/features/workspace/workspace_screen.dart';
+import 'package:maintenance/core/services/billing_service.dart';
+import 'package:maintenance/features/store/store_home_screen.dart';
+import 'package:maintenance/features/store/store_dashboard_screen.dart';
+import 'package:maintenance/features/store/store_cart_screen.dart';
+import 'package:maintenance/features/store/store_setup_screen.dart';
+import 'package:maintenance/features/store/select_products_screen.dart';
+import 'package:maintenance/features/store/store_orders_screen.dart';
+import 'package:maintenance/features/store/store_preview_screen.dart';
+import 'package:maintenance/features/store/customer_orders_screen.dart';
+import 'package:maintenance/features/store/store_checkout_screen.dart';
+import 'package:maintenance/features/store/store_cart_service.dart';
 import 'package:provider/provider.dart';
 
 // ✅ Conditional import للـ Platform Setup
-import 'mobile_setup.dart' if (dart.library.html) 'web_setup.dart';
+import 'package:maintenance/core/setup/mobile_setup.dart' if (dart.library.html) 'package:maintenance/core/setup/web_setup.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:maintenance/core/utils/app_logger.dart';
 
 final FlutterLocalNotificationsPlugin _notifications =
     FlutterLocalNotificationsPlugin();
@@ -67,7 +70,16 @@ Future<void> initializeNotifications() async {
   }
 
   tz.initializeTimeZones();
-  tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
+  // [إصلاح L6 — تقرير المراجعة الشاملة] كانت المنطقة الزمنية ثابتة على
+  // Africa/Cairo فيفقد المستخدمون خارج مصر مواعيد تذكيراتهم. الآن
+  // تُستخدم منطقة الجهاز نفسها، مع الرجوع للقاهرة عند تعذر قراءتها.
+  try {
+    final deviceTimeZone = await FlutterTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(deviceTimeZone));
+  } catch (e) {
+    debugPrint('تعذر قراءة منطقة الجهاز الزمنية — الرجوع إلى Africa/Cairo: $e');
+    tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
+  }
 
   const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
   const initializationSettings = InitializationSettings(
@@ -168,7 +180,7 @@ Future<void> scheduleTaskReminder({
 
   debugPrint('⏰ mode: $androidScheduleMode');
 
-  print('✅ تم جدولة تنبيه المهمة: $taskTitle');
+  AppLog.d('✅ تم جدولة تنبيه المهمة: $taskTitle');
   debugPrint('⏰ وقت التنبيه: $scheduledDate');
   debugPrint('🆔 Notification ID: $notificationId');
 }
@@ -208,10 +220,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       reminderMinutes: reminderMinutes,
     );
 
-    print('✅ تمت جدولة تنبيه المهمة في الخلفية: $taskTitle');
+    AppLog.d('✅ تمت جدولة تنبيه المهمة في الخلفية: $taskTitle');
   } catch (e, stackTrace) {
-    print('❌ خطأ داخل Background Handler: $e');
-    print('$stackTrace');
+    AppLog.d('❌ خطأ داخل Background Handler: $e');
+    AppLog.d('$stackTrace');
   }
 }
 
@@ -239,6 +251,38 @@ Future<void> main() async {
   // ============================================================
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // ============================================================
+  // [إصلاح H9 — تقرير المراجعة الشاملة] تفعيل App Check
+  // كانت الحزمة مضافة في pubspec بلا أي كود تفعيل — فالدوال وقاعدة
+  // البيانات تقبلان أي عميل. الآن يُفعّل التطبيق App Check مباشرة بعد
+  // تهيئة Firebase:
+  //  - أندرويد: Play Integrity (ومزود التصحيح في نسخ التطوير)
+  //  - الويب: reCAPTCHA Enterprise إن ضُبط مفتاحه في إعدادات المشروع،
+  //    وإلا يعمل وضع التصحيح في نسخ التطوير فقط
+  // مع تطبيق تدريجي للفرض: دوال السيرفر تبدأ في وضع المراقبة
+  // (APPCHECK_ENFORCE=false) ثم يُفرض من معاملات النشر — انظر
+  // ملف إصلاحات المراجعة داخل المشروع.
+  // ============================================================
+  try {
+    if (kIsWeb) {
+      if (kDebugMode) {
+        // تطوير الويب: مزود التصحيح. للإنتاج ضبط مفتاح
+        // reCAPTCHA Enterprise في Firebase Console ثم مرّره هنا.
+        await FirebaseAppCheck.instance.activate(
+          webProvider: ReCaptchaV3Provider('debug'),
+        );
+      }
+      // ويب الإنتاج بلا مفتاح مضبوط: لا تفعيل (موثق في تقرير الإصلاحات)
+    } else {
+      await FirebaseAppCheck.instance.activate(
+        androidProvider:
+            kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
+      );
+    }
+  } catch (e) {
+    debugPrint('App Check activation skipped: $e');
+  }
 
   // تهيئة Messaging خدمة اختيارية؛ لا نمنع تشغيل الواجهة إذا رفض المتصفح
   // صلاحية الإشعارات أو لم تُضبط خدمة Service Worker الخاصة بـ FCM Web.
