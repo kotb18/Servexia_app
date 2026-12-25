@@ -1,31 +1,19 @@
-import 'package:flutter/material.dart';
-import 'package:universal_html/universal_html.dart' as html;
+import 'dart:convert';
 import 'dart:ui_web' as ui_web;
 
-/// ═══════════════════════════════════════════════════════════════════════════
-/// 🖼️ SmartImage — نسخة الويب
-/// ═══════════════════════════════════════════════════════════════════════════
-/// استراتيجية العرض (تحل مشكلة "الصور لا تظهر في الويب" نهائياً):
+import 'package:flutter/material.dart';
+import 'package:universal_html/universal_html.dart' as html;
+
+/// صورة موحّدة للويب مع مسار احتياطي عبر عنصر img أصلي.
 ///
-/// 1️⃣ المسار الأساسي: Image.network عبر محرك رسم Flutter نفسه.
-///     المزايا: القص (ClipRRect / ClipOval) يعمل بشكل صحيح، والصورة تظهر
-///     تحت الحوارات والقوائم، ولا تختفي عند التمرير في القوائم.
-///     الشرط: تفعيل CORS على Firebase Storage (ملف cors.json في جذر المشروع).
-///
-/// 2️⃣ المسار الاحتياطي التلقائي: عند فشل التحميل (عادة بسبب CORS) يتحول
-///     المكون تلقائياً إلى عنصر <img> حقيقي داخل HtmlElementView، وهو لا
-///     يحتاج أي إعدادات CORS لعرض الصورة.
-///     ملاحظة: لا يمكن قص عناصر الويب بواسطة Flutter، لذلك يقرأ المكون
-///     أقرب ClipRRect / ClipOval / CircleAvatar في شجرة الواجهة ويطبّق
-///     نفس الزوايا الدائرية عبر CSS ليبقى الشكل متطابقاً.
-/// ═══════════════════════════════════════════════════════════════════════════
+/// بعض سجلات Firestore القديمة تحتوي الرابط كنص JSON مقتبس أو كمصفوفة
+/// نصية، لذلك يتم تنظيف القيمة قبل تمريرها إلى المتصفح. عنصر img الأصلي
+/// يبقى كخطة بديلة للروابط التي يرفض Flutter تحميلها بسبب CORS.
 class WebImage extends StatefulWidget {
   final String src;
   final double? width;
   final double? height;
   final BoxFit? fit;
-
-  /// عناصر بديلة اختيارية (placeholder أثناء التحميل / عند الفشل).
   final Widget? placeholder;
   final Widget? errorWidget;
 
@@ -43,14 +31,17 @@ class WebImage extends StatefulWidget {
   State<WebImage> createState() => _WebImageState();
 }
 
-class _WebImageState extends State<WebImage> with AutomaticKeepAliveClientMixin {
+class _WebImageState extends State<WebImage>
+    with AutomaticKeepAliveClientMixin {
   static int _counter = 0;
 
   late final String _viewId;
   html.ImageElement? _imgElement;
-  bool _useFallback = false;
-  bool _fallbackFailed = false;
-  String? _lastSrc;
+  String _resolvedSrc = '';
+  // عنصر img الأصلي هو المسار الأساسي على الويب؛ عرض الصور لا يحتاج CORS
+  // بينما Image.network قد يفشل عند اختلاف إعدادات bucket القديمة.
+  bool _useHtmlFallback = true;
+  bool _htmlFallbackFailed = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -58,21 +49,21 @@ class _WebImageState extends State<WebImage> with AutomaticKeepAliveClientMixin 
   @override
   void initState() {
     super.initState();
-    _lastSrc = widget.src;
-    _viewId = 'servexia-smart-image-${_counter++}';
+    _resolvedSrc = _normalizeSource(widget.src);
+    _viewId = 'servexia-image-${_counter++}';
     ui_web.platformViewRegistry.registerViewFactory(_viewId, (int id) {
       final image = html.ImageElement()
-        ..src = _lastSrc ?? widget.src
+        ..src = _resolvedSrc
+        ..setAttribute('alt', '')
+        ..setAttribute('decoding', 'async')
         ..style.width = '100%'
         ..style.height = '100%'
         ..style.display = 'block'
-        ..style.objectFit = _getObjectFit(widget.fit)
+        ..style.objectFit = _objectFit(widget.fit)
         ..style.pointerEvents = 'none';
       _applyClipStyle(image);
       image.onError.listen((_) {
-        if (mounted && !_fallbackFailed) {
-          setState(() => _fallbackFailed = true);
-        }
+        if (mounted) setState(() => _htmlFallbackFailed = true);
       });
       _imgElement = image;
       return image;
@@ -80,47 +71,50 @@ class _WebImageState extends State<WebImage> with AutomaticKeepAliveClientMixin 
   }
 
   @override
-  void didUpdateWidget(WebImage oldWidget) {
+  void didUpdateWidget(covariant WebImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // تحديث عنصر الويب مباشرة عند تغيير المصدر أو طريقة الملاءمة.
-    if (widget.src != oldWidget.src) {
-      _lastSrc = widget.src;
-      _fallbackFailed = false;
-      _useFallback = false; // حاول المسار الأساسي مرة أخرى مع المصدر الجديد
-      _imgElement?.src = widget.src;
+    final nextSource = _normalizeSource(widget.src);
+    if (nextSource != _resolvedSrc) {
+      _resolvedSrc = nextSource;
+      _useHtmlFallback = true;
+      _htmlFallbackFailed = false;
+      _imgElement?.src = _resolvedSrc;
     }
     if (widget.fit != oldWidget.fit) {
-      _imgElement?.style.objectFit = _getObjectFit(widget.fit);
+      _imgElement?.style.objectFit = _objectFit(widget.fit);
     }
   }
 
-  /// يقرأ أقرب أداة قص في شجرة الواجهة ليعيد إنتاج نفس الشكل عبر CSS.
-  void _applyClipStyle(html.ImageElement image) {
-    final clipRRect = context.findAncestorWidgetOfExactType<ClipRRect>();
-    final clipOval = context.findAncestorWidgetOfExactType<ClipOval>();
-    final inCircleAvatar =
-        context.findAncestorWidgetOfExactType<CircleAvatar>() != null;
+  String _normalizeSource(String value) {
+    var source = value.trim();
+    if (source.isEmpty) return '';
 
-    String? radiusCss;
-    if (clipOval != null || inCircleAvatar) {
-      radiusCss = '50%';
-    } else if (clipRRect != null) {
-      final r = clipRRect.borderRadius.resolve(Directionality.of(context));
-      radiusCss =
-          '${r.topLeft.x}px ${r.topRight.x}px '
-          '${r.bottomRight.x}px ${r.bottomLeft.x}px';
+    // فكّ النصوص التي تم حفظها بالخطأ كـ JSON string أو array.
+    for (var i = 0; i < 2; i++) {
+      try {
+        final decoded = jsonDecode(source);
+        if (decoded is String) {
+          source = decoded.trim();
+          continue;
+        }
+        if (decoded is List && decoded.isNotEmpty && decoded.first is String) {
+          source = (decoded.first as String).trim();
+        }
+      } catch (_) {
+        // القيمة أصلًا رابط عادي.
+      }
+      break;
     }
 
-    if (radiusCss != null) {
-      image.style.borderRadius = radiusCss;
-      image.style.overflow = 'hidden';
+    if ((source.startsWith('"') && source.endsWith('"')) ||
+        (source.startsWith("'") && source.endsWith("'"))) {
+      source = source.substring(1, source.length - 1).trim();
     }
+    return source;
   }
 
-  String _getObjectFit(BoxFit? fit) {
+  String _objectFit(BoxFit? fit) {
     switch (fit) {
-      case BoxFit.cover:
-        return 'cover';
       case BoxFit.contain:
       case BoxFit.scaleDown:
       case BoxFit.fitHeight:
@@ -130,106 +124,96 @@ class _WebImageState extends State<WebImage> with AutomaticKeepAliveClientMixin 
         return 'fill';
       case BoxFit.none:
         return 'none';
+      case BoxFit.cover:
       default:
         return 'cover';
     }
   }
 
+  void _applyClipStyle(html.ImageElement image) {
+    final clipRRect = context.findAncestorWidgetOfExactType<ClipRRect>();
+    final isCircle =
+        context.findAncestorWidgetOfExactType<ClipOval>() != null ||
+        context.findAncestorWidgetOfExactType<CircleAvatar>() != null;
+
+    if (isCircle) {
+      image.style.borderRadius = '50%';
+    } else if (clipRRect != null) {
+      final radius = clipRRect.borderRadius.resolve(Directionality.of(context));
+      image.style.borderRadius =
+          '${radius.topLeft.x}px ${radius.topRight.x}px '
+          '${radius.bottomRight.x}px ${radius.bottomLeft.x}px';
+    }
+    image.style.overflow = 'hidden';
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-
-    // لا يوجد مصدر — اعرض العنصر البديل مباشرة.
-    if (widget.src.trim().isEmpty) {
+    if (_resolvedSrc.isEmpty) {
       return SizedBox(
         width: widget.width,
         height: widget.height,
-        child: widget.errorWidget ?? _buildErrorPlaceholder(),
+        child: widget.errorWidget ?? _errorPlaceholder(),
       );
     }
 
-    final Widget content;
-
-    if (_useFallback && !_fallbackFailed) {
-      // المسار الاحتياطي: عنصر <img> حقيقي (لا يحتاج CORS).
+    Widget content;
+    if (_useHtmlFallback && !_htmlFallbackFailed) {
       content = HtmlElementView(viewType: _viewId);
-    } else if (_fallbackFailed) {
-      content = widget.errorWidget ?? _buildErrorPlaceholder();
     } else {
-      // المسار الأساسي: صورة Flutter (القص والطبقات تعمل بشكل مثالي).
       content = Image.network(
-        widget.src,
+        _resolvedSrc,
         width: widget.width,
         height: widget.height,
         fit: widget.fit,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return widget.placeholder ??
-              _buildLoadingPlaceholder(
-                progress: loadingProgress.expectedTotalBytes != null
-                    ? loadingProgress.cumulativeBytesLoaded /
-                          loadingProgress.expectedTotalBytes!
-                    : null,
-              );
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return widget.placeholder ?? _loadingPlaceholder(progress);
         },
         errorBuilder: (context, error, stackTrace) {
-          // أول فشل (CORS غالباً) → انتقل للمسار الاحتياطي.
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && !_useFallback) {
-              setState(() => _useFallback = true);
-            }
-          });
-          return widget.placeholder ?? _buildLoadingPlaceholder(progress: 1);
+          return widget.errorWidget ?? _errorPlaceholder();
         },
       );
     }
 
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: content,
-    );
+    return SizedBox(width: widget.width, height: widget.height, child: content);
   }
 
-  Widget _buildLoadingPlaceholder({double? progress}) {
+  Widget _loadingPlaceholder(ImageChunkEvent? progress) {
+    final expected = progress?.expectedTotalBytes;
+    final value = expected == null || expected == 0
+        ? null
+        : progress!.cumulativeBytesLoaded / expected;
     return Container(
       width: widget.width,
       height: widget.height,
-      color: Colors.grey.shade200,
+      color: const Color(0xFFF3F6F8),
       alignment: Alignment.center,
-      child: progress != null && progress < 1
-          ? SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                value: progress,
-                color: Colors.grey.shade500,
-              ),
-            )
-          : SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: Colors.grey.shade500,
-              ),
-            ),
+      child: SizedBox(
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.4,
+          value: value,
+          color: Colors.teal.shade400,
+        ),
+      ),
     );
   }
 
-  Widget _buildErrorPlaceholder() {
+  Widget _errorPlaceholder() {
     return Container(
       width: widget.width,
       height: widget.height,
-      color: Colors.grey.shade200,
+      color: const Color(0xFFF3F6F8),
       alignment: Alignment.center,
       child: Icon(
-        Icons.image_outlined,
+        Icons.image_not_supported_outlined,
         size: 30,
-        color: Colors.grey.shade400,
+        color: Colors.blueGrey.shade300,
       ),
     );
   }

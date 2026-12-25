@@ -389,9 +389,75 @@ class MyApp extends StatelessWidget {
           supportedLocales: LocaleController.supportedLocales,
           locale: controller.locale,
           theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF0F766E),
+              brightness: Brightness.light,
+            ),
             useMaterial3: true,
             fontFamily: "ElMessiri",
+            scaffoldBackgroundColor: const Color(0xFFF7FAFC),
+            pageTransitionsTheme: const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+                TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+                TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+              },
+            ),
+            appBarTheme: const AppBarTheme(
+              elevation: 0,
+              scrolledUnderElevation: 1,
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.white,
+              foregroundColor: Color(0xFF0F172A),
+              centerTitle: false,
+            ),
+            cardTheme: CardThemeData(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              color: Colors.white,
+              surfaceTintColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Color(0xFFE7EEF2)),
+              ),
+            ),
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFFD9E3E8)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFFD9E3E8)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: Color(0xFF0F766E),
+                  width: 1.5,
+                ),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 15,
+              ),
+            ),
+            elevatedButtonTheme: ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
             // تصميم أفضل على شاشات الكمبيوتر: كثافة بصرية تلقائية
             // (أكثر إحكاماً على سطح المكتب) + شريط تمرير أنيق.
             visualDensity: VisualDensity.adaptivePlatformDensity,
