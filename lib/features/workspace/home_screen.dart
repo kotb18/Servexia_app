@@ -123,19 +123,23 @@ class _HomepageState extends State<Homepage>
           .get()
           .timeout(const Duration(seconds: 8));
       if (!snap.exists) {
-        isMainAdmin = false;
+        setState(() {
+          isMainAdmin = false;
+        });
         return;
       }
       final data = snap.data() ?? const <String, dynamic>{};
       final adminUids = (data['adminUids'] as List?) ?? const [];
       final adminEmails = (data['admins'] as List?) ?? const [];
-      isMainAdmin = adminUids.contains(uid) ||
-          (email != null && adminEmails.contains(email));
+      setState(() {
+        isMainAdmin = adminUids.contains(uid) || adminEmails.contains(email);
+      });
     } catch (_) {
       // لا صلاحية قراءة = ليس أدمن منصة
       isMainAdmin = false;
     }
   }
+
   Future<void> getVariables() async {
     final doc = await FirebaseFirestore.instance
         .collection('variables')
