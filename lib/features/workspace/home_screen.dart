@@ -114,30 +114,49 @@ class _HomepageState extends State<Homepage>
   /// [إصلاح L7] فحص أدمن المنصة من قاعدة البيانات لا من كود ثابت.
   /// قراءة admins/masry تنجح لأدمن المنصة فقط (القواعد الجديدة H6)
   /// ويفشل غيره بلا أثر — لا كشف لقائمة المديرين بعد الآن.
+  ///
+  /// [إصلاح ظهور زر Main Admin] الخلل السابق كان مزدوجاً:
+  ///  1. لا يوجد `setState` بعد اكتمال الفحص غير المتزامن، فلا يُعاد
+  ///     بناء الشاشة أبداً ويبقى الزر مخفياً رغم أن النتيجة `true`.
+  ///  2. الفحص لم يقرأ Custom Claim (`admin == true`) رغم أنه المسار
+  ///     الأوثق في القواعد والدوال السحابية، فمن ضُبط له Claim فقط
+  ///     دون إضافته لقائمة `admins/masry` لم يظهر له الزر.
+  /// الآن: Claim أولاً (بلا أي قراءة من Firestore)، ثم القائمة كاحتياط.
   Future<void> _detectMainAdmin() async {
+    var result = false;
     try {
-      final email = FirebaseAuth.instance.currentUser?.email;
-      final snap = await FirebaseFirestore.instance
-          .collection('admins')
-          .doc('masry')
-          .get()
-          .timeout(const Duration(seconds: 8));
-      if (!snap.exists) {
-        setState(() {
-          isMainAdmin = false;
-        });
-        return;
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        // المسار الأوثق: Custom Claim يضبطه الخادم (Admin SDK) فقط،
+        // ولا يحتاج لقراءة admins/masry أصلاً.
+        final tokenResult = await user.getIdTokenResult().timeout(
+          const Duration(seconds: 8),
+        );
+        result = tokenResult.claims!['admin'] == true;
       }
-      final data = snap.data() ?? const <String, dynamic>{};
-      final adminUids = (data['adminUids'] as List?) ?? const [];
-      final adminEmails = (data['admins'] as List?) ?? const [];
-      setState(() {
-        isMainAdmin = adminUids.contains(uid) || adminEmails.contains(email);
-      });
+      if (!result) {
+        final email = FirebaseAuth.instance.currentUser?.email;
+        final snap = await FirebaseFirestore.instance
+            .collection('admins')
+            .doc('masry')
+            .get()
+            .timeout(const Duration(seconds: 8));
+        if (snap.exists) {
+          final data = snap.data() ?? const <String, dynamic>{};
+          // final adminUids = (data['adminUids'] as List?) ?? const [];
+          final adminEmails = (data['admins'] as List?) ?? const [];
+          result = (email != null && adminEmails.contains(email));
+        }
+      }
     } catch (_) {
       // لا صلاحية قراءة = ليس أدمن منصة
-      isMainAdmin = false;
+      result = false;
     }
+    // بدون هذا الاستدعاء لا يُعاد بناء الواجهة بعد اكتمال الفحص،
+    // فيبقى الزر مخفياً مهما كانت النتيجة.
+    if (!mounted) return;
+    setState(() => isMainAdmin = result);
+    AppLog.d('MainAdmin detection finished: isMainAdmin=$result');
   }
 
   Future<void> getVariables() async {

@@ -113,8 +113,15 @@ service cloud.firestore {
     match /groups/{gid} {
       // يدعم استعلام التطبيق: groups.where('members', arrayContains: uid)
       // يجب أن تكون قاعدة القراءة قابلة للإثبات لكل مستند في الاستعلام.
+      // [إصلاح متابعة المجموعات — لوحة الأدمن] أدمن المنصة يُستثنى
+      // صراحة: شاشة «متابعة المجموعات» تستعلم كل المجموعات، وبدون هذا
+      // الفرع يرفض Firestore الاستعلام كاملاً (permission-denied)
+      // فتظهر الشاشة فارغة رغم وجود بيانات. الشرط لا يعتمد على بيانات
+      // المستند فيمكن إثباته لكل مستند (query-provable).
       allow read: if signedIn()
         && (
+          isPlatformAdmin()
+          ||
           (('members' in resource.data)
               && request.auth.uid in resource.data.members)
           || (('admins' in resource.data)
@@ -145,7 +152,12 @@ service cloud.firestore {
       // startFreeTrial) التي تتجاوز القواعد. المنع يشمل id (معرّف
       // الباقة) لأن تحديده يغيّر حدود الخطة مستنداً إلى plans.
       // [ملاحظة] قراءة مستند المستخدم تبقى لصاحبه كما كانت.
-      allow read: if signedIn() && request.auth.uid == uid;
+      // [إصلاح فترة السماح] أدمن المنصة يقرأ مستندات المستخدمين
+      // (شاشة فترة السماح الجماعية وشاشة تفاصيل المجموعة) — القراءة
+      // فقط؛ الكتابة تبقى ممنوعة من العميل إطلاقاً حتى للأدمن،
+      // وتتم خادمياً عبر adminSetSubscription / adminSetAllSubscriptions.
+      allow read: if signedIn()
+        && (request.auth.uid == uid || isPlatformAdmin());
       allow create: if signedIn()
         && request.auth.uid == uid
         && !request.resource.data.diff({}).affectedKeys()
@@ -350,12 +362,15 @@ service cloud.firestore {
     match /attendance/{gid} {
       // [إصلاح H2/C4] الجذر ينشأ خادمياً مع دفعة createGroup — لم يعد
       // العميل يعيد كتابته عند كل تسجيل حضور (كان يفشل لغير المشرف)
-      allow read: if isGroupMember(gid);
+      // [إصلاح متابعة الأدمن] أدمن المنصة يقرأ الجذر والسجلات لعرض
+      // تفاصيل المجموعة وعدد سجلاتها — الحذف من العميل يبقى ممنوعاً
+      // (التنظيف الجماعي خادمي عبر adminCleanupExpiredData).
+      allow read: if isGroupMember(gid) || isPlatformAdmin();
       allow create: if false;
       allow update, delete: if isGroupAdmin(gid);
 
       match /records/{recordId} {
-        allow read: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid);
+        allow read: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid) || isPlatformAdmin();
         // [إصلاح H3 — تقرير المراجعة الشاملة] إنشاء السجلات صار عبر
         // الدالة السحابية recordAttendance فقط: تربط memberId بهوية
         // المتصل (لا تزوير لزميل)، وتستخدم وقت السيرفر، وتفحص النطاق
@@ -366,7 +381,7 @@ service cloud.firestore {
         allow update: if (hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid))
           && request.resource.data.memberId == resource.data.memberId
           && request.resource.data.date == resource.data.date;
-        allow delete: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid);
+        allow delete: if hasPermission(gid, 'الحضور والانصراف') || isGroupAdmin(gid) || isPlatformAdmin();
       }
     }
 

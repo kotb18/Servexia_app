@@ -212,6 +212,53 @@ async function isPlatformAdminUid(uid, token) {
 }
 
 /**
+ * [إصلاح إداري — حزمة Servexia_Admin_Fixes] هل هذا المستخدم أدمن منصة
+ * بنفس مسارات isPlatformAdmin() في قواعد Firestore؟
+ *  1. Custom Claim: token.admin == true
+ *  2. البريد ضمن admins/masry.admins
+ *  3. المعرّف ضمن admins/masry.adminUids
+ * دالة isPlatformAdminUid أعلاه لا تفحص البريد (تخدم فحوص العضوية
+ * الداخلية)، أما الدوال الإدارية الجديدة فتستخدم هذه الدالة لتبقى
+ * متسقة مع القواعد تماماً — حتى لا يرفض السيرفر أدمناً تسمح له
+ * القواعد بالقراءة أو العكس.
+ * @param {string} uid
+ * @param {Object=} token request.auth.token
+ * @return {Promise<boolean>}
+ */
+async function isPlatformAdminCaller(uid, token) {
+  if (token && token.admin === true) return true;
+  let adminsDoc = {};
+  try {
+    const snap = await db.collection("admins").doc("masry").get();
+    adminsDoc = snap.data() || {};
+  } catch (_) {
+    adminsDoc = {};
+  }
+  const email = token && token.email ? String(token.email) : "";
+  return Boolean(
+      (email &&
+        Array.isArray(adminsDoc.admins) &&
+        adminsDoc.admins.includes(email)) ||
+      (Array.isArray(adminsDoc.adminUids) &&
+        adminsDoc.adminUids.includes(uid)));
+}
+
+/**
+ * [إصلاح إداري] رمي permission-denied إن لم يكن المستدعي أدمن منصة.
+ * @param {Object} request طلب الدالة المستدعاة
+ */
+async function assertPlatformAdmin(request) {
+  const uid = request.auth.uid;
+  const ok = await isPlatformAdminCaller(uid, request.auth.token);
+  if (!ok) {
+    throw new HttpsError(
+        "permission-denied",
+        "هذه العملية لأدمن المنصة فقط.",
+    );
+  }
+}
+
+/**
  * [إصلاح P1-6] فحص عضوية المجموعة المتسق مع قواعد Firestore
  * (isGroupMember): admins[] أو members[] أو teams/{gid}/members/{uid}.confirm.
  * كان فحص sendGroupNotification/sendTaskDataMessage يعتمد على members[]
@@ -1317,6 +1364,309 @@ exports.adminSetSubscription = onCall(appCheckOptions(), async (request) => {
 });
 
 // ============================================================
+// 8ب) adminSetAllSubscriptions — فترة السماح الجماعية
+//     [إصلاح فترة السماح — حزمة Servexia_Admin_Fixes]
+//
+// شاشة «فترة السماح» في لوحة الأدمن كانت: تقرأ كل مستندات users من
+// العميل، ثم تكتب expiredAt/status عليها مباشرة في batch. كلا الأمرين
+// مرفوضان الآن بقواعد H2 (القراءة لصاحب المستند فقط، وكتابة حقول
+// الاشتراك من العميل ممنوعة إطلاقاً) — فكان الحفظ يفشل دائماً ولا
+// يحدث شيء. هذه الدالة تنفذ العملية الجماعية كاملة على الخادم:
+//  - تتحقق أن المستدعي أدمن منصة (بنفس مسارات القواعد).
+//  - تمر على كل مستندات users بترقيم صفحات (startAfter) وتكتب
+//    expiredAt + status='1' + subscriptionUpdatedAt/Note لكل مستخدم.
+//  - تمدد willDeleteAt (الانتهاء + 70 يوماً) لكل مجموعة يملكها
+//    كل مستخدم (adminId == uid) — بنفس هامش adminSetSubscription.
+//  - توثق العملية في platform_audit.
+// ديناميكية: لا عدد مستخدمين ثابت ولا قائمة أسماء — تعمل مع أي
+// حجم قاعدة، وتكتب على دفعات (batch) لا تتجاوز حد Firestore (500).
+// يستدعيها العميل بـ: httpsCallable('adminSetAllSubscriptions')
+// مع { expiredAtMs }.
+// ============================================================
+exports.adminSetAllSubscriptions = onCall(
+    appCheckOptions({timeoutSeconds: 540}),
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "يجب تسجيل الدخول أولاً.");
+      }
+      logAppCheckPresence("adminSetAllSubscriptions", request);
+      await assertPlatformAdmin(request);
+
+      const expiredAtMs = Number((request.data || {}).expiredAtMs);
+      if (
+        !Number.isFinite(expiredAtMs) ||
+        expiredAtMs < new Date("2020-01-01").getTime() ||
+        expiredAtMs > new Date("2100-01-01").getTime()
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "تاريخ انتهاء غير صالح — أرسل expiredAtMs بالميلي ثانية.",
+        );
+      }
+
+      const expiredAt = new Date(expiredAtMs);
+      const willDeleteAt = new Date(
+          expiredAtMs + 70 * 24 * 60 * 60 * 1000);
+      const now = admin.firestore.Timestamp.now();
+      const expiredTs = admin.firestore.Timestamp.fromDate(expiredAt);
+      const willDeleteTs =
+        admin.firestore.Timestamp.fromDate(willDeleteAt);
+      const callerUid = request.auth.uid;
+      const callerEmail =
+        ((request.auth.token || {}).email || "").toString();
+
+      const PAGE_SIZE = 200;
+      const BATCH_LIMIT = 450;
+      let usersUpdated = 0;
+      let groupsUpdated = 0;
+      let lastDoc = null;
+      let batch = db.batch();
+      let batchOps = 0;
+
+      const flush = async () => {
+        if (batchOps > 0) {
+          await batch.commit();
+          batch = db.batch();
+          batchOps = 0;
+        }
+      };
+
+      // ترقيم صفحات على users — لا افتراض لعدد المستخدمين إطلاقاً
+      for (;;) {
+        let query = db.collection("users")
+            .orderBy(admin.firestore.FieldPath.documentId())
+            .limit(PAGE_SIZE);
+        if (lastDoc) query = query.startAfter(lastDoc);
+        const snap = await query.get();
+        if (snap.empty) break;
+        lastDoc = snap.docs[snap.docs.length - 1];
+
+        for (const userDoc of snap.docs) {
+          const uid = userDoc.id;
+          batch.set(
+              db.collection("users").doc(uid),
+              {
+                expiredAt: expiredTs,
+                status: "1",
+                subscriptionUpdatedAt: now,
+                subscriptionNote: "فترة سماح جماعية من أدمن المنصة",
+              },
+              {merge: true},
+          );
+          batchOps++;
+          usersUpdated++;
+
+          // تمديد عمر مجموعات المالك (نفس سياسة الدالة الفردية)
+          const groupsSnap = await db.collection("groups")
+              .where("adminId", "==", uid).get();
+          for (const g of groupsSnap.docs) {
+            batch.set(
+                g.ref,
+                {willDeleteAt: willDeleteTs},
+                {merge: true},
+            );
+            batchOps++;
+            groupsUpdated++;
+            if (batchOps >= BATCH_LIMIT) await flush();
+          }
+          if (batchOps >= BATCH_LIMIT) await flush();
+        }
+        if (snap.size < PAGE_SIZE) break;
+      }
+      await flush();
+
+      await db.collection("platform_audit").add({
+        action: "admin_set_all_subscriptions",
+        actorUid: callerUid,
+        actorEmail: callerEmail,
+        expiredAt: expiredTs,
+        status: "1",
+        usersUpdated,
+        groupsUpdated,
+        at: now,
+      });
+
+      logger.info("Grace period applied to all users", {
+        usersUpdated,
+        groupsUpdated,
+        expiredAt: expiredAt.toISOString(),
+        by: callerUid,
+      });
+      return {
+        ok: true,
+        usersUpdated,
+        groupsUpdated,
+        expiredAt: expiredAt.toISOString(),
+      };
+    },
+);
+
+// ============================================================
+// 8ج) adminCleanupExpiredData — مسح السجلات والبيانات المنتهية
+//     [إصلاح مسح السجلات المنتهية — حزمة Servexia_Admin_Fixes]
+//
+// زر «مسح السجلات المنتهية» كان يستعلم بحقل expiredAt على سجلات
+// الحضور — وهو حقل غير موجود في أي سجل (السجلات تُكتب بـ
+// dateKey/date/checkInTime من recordAttendance) — فكان يرجع صفر
+// دائماً، ثم يحاول حذف كل جذور attendance والمجموعات من العميل
+// فترفضه القواعد. الآن التنظيف كله على الخادم (Admin SDK يتجاوز
+// القواعد) وبحدود آمنة:
+//  - سجلات الحضور الأقدم من مدة الاحتفاظ (افتراضياً 90 يوماً،
+//    قابلة للضبط من العميل ضمن 7..3650 يوماً): تُحذف عبر
+//    collectionGroup('records') بمفتاح dateKey النصي، مع حذف
+//    السجلات القديمة بلا dateKey الأقدم من الحد بتاريخ date/
+//    checkInTime — حتى لا يبقى أي سجل قديم مهما كان شكله.
+//  - المجموعات التي تجاوزت willDeleteAt (انتهاء الاشتراك + 70
+//    يوماً كما تضبطه دوال الاشتراك): تُحذف متسلسلة بنفس مسار
+//    deleteGroup (recursiveDelete + ملفات Storage + webInvites).
+// كل الحذف على دفعات ≤ 450 عملية، مع سقف اختياري لعدد السجلات
+// في المرة الواحدة (maxAttendance) حتى لا يطول الاستدعاء،
+// وتوثيق في platform_audit.
+// يستدعيها العميل بـ: httpsCallable('adminCleanupExpiredData')
+// مع {} أو {retentionDays, maxAttendance, deleteExpiredGroups}.
+// ============================================================
+const CLEANUP_BATCH_LIMIT = 450;
+
+/** حذف متسلسل لمجموعة — نفس خطوات deleteGroup حرفياً */
+async function deleteGroupTree(gid) {
+  const roots = [
+    "groups", "teams", "tasks", "assets", "inventory",
+    "attendance", "invoices", "customersSuppliers",
+    "employees_permissions", "faceEmbedding", "faceConsent",
+    "store_orders", "stores", "storeDevices", "accounting",
+  ];
+  for (const col of roots) {
+    await db.recursiveDelete(db.doc(`${col}/${gid}`));
+  }
+  const invitesSnap = await db.collection("webInvites")
+      .where("groupId", "==", gid).get();
+  for (const d of invitesSnap.docs) {
+    await d.ref.delete();
+  }
+  await deleteStoragePrefix(`users/${gid}/`);
+  await deleteStoragePrefix(`stores/${gid}/`);
+  await deleteStoragePrefix(`accountingBackups/${gid}/`);
+}
+
+exports.adminCleanupExpiredData = onCall(
+    appCheckOptions({timeoutSeconds: 540, memory: "1GiB"}),
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "يجب تسجيل الدخول أولاً.");
+      }
+      logAppCheckPresence("adminCleanupExpiredData", request);
+      await assertPlatformAdmin(request);
+
+      const data = request.data || {};
+      let retentionDays = Number(data.retentionDays);
+      if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+        retentionDays = 90;
+      }
+      retentionDays = Math.min(3650, Math.max(7,
+          Math.floor(retentionDays)));
+      let maxAttendance = Number(data.maxAttendance);
+      if (!Number.isFinite(maxAttendance) || maxAttendance <= 0) {
+        maxAttendance = 5000;
+      }
+      maxAttendance = Math.min(20000, Math.floor(maxAttendance));
+      const deleteExpiredGroups = data.deleteExpiredGroups !== false;
+
+      const cutoffMs =
+        Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+      const cutoffKey = new Date(cutoffMs).toISOString().slice(0, 10);
+      const cutoffTs = admin.firestore.Timestamp.fromMillis(cutoffMs);
+
+      let deletedAttendance = 0;
+      let batch = db.batch();
+      let batchOps = 0;
+      const flush = async () => {
+        if (batchOps > 0) {
+          await batch.commit();
+          batch = db.batch();
+          batchOps = 0;
+        }
+      };
+      const queueDelete = async (ref) => {
+        batch.delete(ref);
+        batchOps++;
+        deletedAttendance++;
+        if (batchOps >= CLEANUP_BATCH_LIMIT) await flush();
+      };
+
+      // (1) السجلات الحديثة الشكل: dateKey نصي YYYY-MM-DD
+      const byKey = await db.collectionGroup("records")
+          .where("dateKey", "<", cutoffKey)
+          .limit(maxAttendance)
+          .get();
+      for (const doc of byKey.docs) {
+        await queueDelete(doc.ref);
+      }
+
+      // (2) السجلات القديمة بلا dateKey: حد التاريخ بـ date
+      // (توافق السجلات المكتوبة قبل دالة recordAttendance)
+      if (deletedAttendance < maxAttendance) {
+        const remaining = maxAttendance - deletedAttendance;
+        const byDate = await db.collectionGroup("records")
+            .where("date", "<", cutoffTs)
+            .limit(remaining)
+            .get();
+        for (const doc of byDate.docs) {
+          const rec = doc.data();
+          if (typeof rec.dateKey === "string" &&
+              rec.dateKey >= cutoffKey) {
+            continue;
+          }
+          await queueDelete(doc.ref);
+        }
+      }
+      await flush();
+
+      // (3) المجموعات المنتهية تماماً (willDeleteAt في الماضي)
+      let deletedGroups = 0;
+      if (deleteExpiredGroups) {
+        const nowTs = admin.firestore.Timestamp.now();
+        const expiredGroups = await db.collection("groups")
+            .where("willDeleteAt", "<", nowTs)
+            .limit(50)
+            .get();
+        for (const g of expiredGroups.docs) {
+          await deleteGroupTree(g.id);
+          deletedGroups++;
+        }
+      }
+
+      const callerUid = request.auth.uid;
+      const callerEmail =
+        ((request.auth.token || {}).email || "").toString();
+      await db.collection("platform_audit").add({
+        action: "admin_cleanup_expired_data",
+        actorUid: callerUid,
+        actorEmail: callerEmail,
+        retentionDays,
+        cutoffKey,
+        deletedAttendance,
+        deletedGroups,
+        at: admin.firestore.FieldValue.serverTimestamp(),
+      });
+
+      logger.info("Expired data cleaned", {
+        retentionDays,
+        cutoffKey,
+        deletedAttendance,
+        deletedGroups,
+        by: callerUid,
+      });
+      return {
+        ok: true,
+        deletedAttendance,
+        deletedGroups,
+        retentionDays,
+        cutoffKey,
+      };
+    },
+);
+
+// ============================================================
 // 9) reconcileMonthTotals — [M11 — تقرير المراجعة الشاملة]
 //    تحديث تزايدي للمجاميع الشهرية: قبل هذا الإصلاح كانت كل كتابة
 //    قيد تقرأ **كل** قيود الشهر (تكلفة وبطء يتضخمان مع البيانات).
@@ -2100,6 +2450,12 @@ exports.recordAttendance = onCall(appCheckOptions(), async (request) => {
       locationIn: locationName,
       faceSimilarity: Math.round(similarity * 1000) / 1000,
       verifiedBy: "server",
+      // [إصلاح مسح السجلات المنتهية] السجلات الجديدة تحمل تاريخ
+      // انتهاء صريحاً (بعد 90 يوماً) ليعمل التنظيف المستقبلي عليها
+      // مباشرة — السجلات القديمة تُنظّف عبر dateKey/date في
+      // adminCleanupExpiredData.
+      expiredAt: admin.firestore.Timestamp.fromMillis(
+          now.getTime() + 90 * 24 * 60 * 60 * 1000),
     };
     await recordRef.set(record);
     await auditLog(
@@ -2152,6 +2508,10 @@ exports.recordAttendance = onCall(appCheckOptions(), async (request) => {
     locationOut: locationName,
     workDuration,
     checkOutFaceSimilarity: Math.round(similarity * 1000) / 1000,
+    // [إصلاح مسح السجلات المنتهية] تثبيت/تحديث تاريخ الانتهاء عند
+    // الانصراف أيضاً (سجلات اليوم القديمة الشكل قد تفتقده).
+    expiredAt: admin.firestore.Timestamp.fromMillis(
+        now.getTime() + 90 * 24 * 60 * 60 * 1000),
   };
   await targetRef.update(update);
   await auditLog(

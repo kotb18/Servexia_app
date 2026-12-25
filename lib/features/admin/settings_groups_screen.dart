@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
@@ -79,27 +79,18 @@ class _SettingsGroupsState extends State<SettingsGroups> {
   }
 
   Future<void> _adjustingGracePeriod() async {
-    final usersSnap = await FirebaseFirestore.instance
-        .collection('users')
-        .get();
-
-    final List<String> docs = usersSnap.docs.map((doc) => doc.id).toList();
-
+    // [إصلاح فترة السماح] النسخة السابقة كانت تقرأ كل مستندات users
+    // من العميل ثم تكتب expiredAt/status عليها مباشرة في batch —
+    // وكلاهما مرفوض الآن بقواعد H2 (قراءة users لصاحب المستند فقط،
+    // وكتابة حقول الاشتراك من العميل ممنوعة إطلاقاً حتى للأدمن)،
+    // فكان الحفظ يفشل دائماً ولا تتغير أي انتهاءات. الآن العملية
+    // الجماعية كاملة على الخادم عبر adminSetAllSubscriptions:
+    // تمر على كل المستخدمين بترقيم صفحات، وتكتب الانتهاء وتمدد
+    // willDeleteAt لمجموعات كل مالك، وتوثق في platform_audit —
+    // بلا أي قراءة أو كتابة جماعية من العميل.
     final now = DateTime.now();
-    DateTime selectedDate = now.add(Duration(days: 31));
-    final firestore = FirebaseFirestore.instance;
-    final batch = firestore.batch();
+    DateTime selectedDate = now.add(const Duration(days: 31));
     bool isSelected = false;
-
-    if (docs.isEmpty) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text(tr('لم يتم العثور على بيانات المستخدم'))),
-      );
-
-      return;
-    }
 
     await showDialog(
       context: context,
@@ -140,7 +131,9 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                       });
                     },
                     icon: const Icon(Icons.calendar_month),
-                    label: Text(DateFormat('yyyy/MM/dd').format(now)),
+                    // [إصلاح] التسمية تعرض التاريخ المختار نفسه لا
+                    // تاريخ اليوم الثابت.
+                    label: Text(DateFormat('yyyy/MM/dd').format(selectedDate)),
                   ),
                 ],
               ),
@@ -158,17 +151,26 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                       ? null
                       : () async {
                           try {
-                            for (var doc in docs) {
-                              var userRef = firestore
-                                  .collection('users')
-                                  .doc(doc);
-                              batch.update(userRef, {
-                                'expiredAt': Timestamp.fromDate(selectedDate),
-                                'status': '1',
-                              });
-                            }
-
-                            await batch.commit();
+                            // [إصلاح فترة السماح] نداء خادمي واحد جماعي
+                            // (لا قراءة users من العميل ولا حلقة نداءات
+                            // فردية): الدالة تمر على كل المستخدمين
+                            // وتمدد willDeleteAt لمجموعاتهم وتوثق العملية.
+                            final callable = FirebaseFunctions.instance
+                                .httpsCallable(
+                                  'adminSetAllSubscriptions',
+                                  options: HttpsCallableOptions(
+                                    timeout: const Duration(seconds: 300),
+                                  ),
+                                );
+                            final result = await callable.call({
+                              'expiredAtMs':
+                                  selectedDate.millisecondsSinceEpoch,
+                            });
+                            final data = Map<String, dynamic>.from(
+                              (result.data as Map?) ?? const {},
+                            );
+                            final usersUpdated =
+                                (data['usersUpdated'] as num?)?.toInt() ?? 0;
                             if (!dialogContext.mounted) return;
 
                             Navigator.pop(dialogContext);
@@ -176,7 +178,10 @@ class _SettingsGroupsState extends State<SettingsGroups> {
                             ScaffoldMessenger.of(context).showSnackBar(
                                SnackBar(
                                 content: Text(
-                                  tr('تم تعديل موعد انتهاء الاشتراك بنجاح'),
+                                  trParams(
+                                    'تم تعديل موعد انتهاء الاشتراك بنجاح لـ {p1} مستخدم',
+                                    {'p1': usersUpdated},
+                                  ),
                                 ),
                               ),
                             );

@@ -1,5 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:maintenance/features/admin/admin_plans_page.dart';
@@ -155,227 +154,79 @@ class _MainAdminState extends State<MainAdmin> {
     );
   }
 
+  // [إصلاح مسح السجلات المنتهية] المسار القديم كان معطلاً بالكامل:
+  //  1. يستعلم بحقل `expiredAt` على سجلات الحضور — وهذا الحقل غير
+  //     موجود أصلاً في أي سجل حضور (السجلات تُكتب بـ dateKey/date
+  //     وcheckInTime)، فالنتيجة دائماً صفر.
+  //  2. قراءة كل جذور attendance وحذف السجلات من العميل ترفضها
+  //     القواعد (records: الحذف لصلاحية الحضور/مشرف المجموعة فقط،
+  //     والجذر: isGroupMember) — فأي خطأ كان يُبتلع وتبقى الشاشة
+  //     في حالة تحميل بلا أي رسالة.
+  // الآن: الدالة السحابية adminCleanupExpiredData تمسح خادمياً
+  // (Admin SDK يتجاوز القواعد) — سجلات أقدم من 90 يوماً والمجموعات
+  // المنتهية (willDeleteAt). لا احتياط عميل: المسار القديم كان
+  // يرجع صفراً دائماً (حقل expiredAt غير موجود) ويُبتلع خطؤه،
+  // فأي فشل هنا (دالة غير منشورة مثلاً) يظهر برسالة صريحة بدل
+  // نجاح وهمي.
   Future<void> deleteExpiredAttendance(BuildContext context) async {
     setState(() {
       _isLoading = true;
     });
-    final firestore = FirebaseFirestore.instance;
-    final batch = firestore.batch();
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable(
+        'adminCleanupExpiredData',
+        options: HttpsCallableOptions(
+          timeout: const Duration(seconds: 300),
+        ),
+      );
+      final result = await callable.call<Map<String, dynamic>>({});
+      final data = Map<String, dynamic>.from(
+        (result.data as Map?) ?? const {},
+      );
+      final deletedCount =
+          (data['deletedAttendance'] as num?)?.toInt() ?? 0;
+      final deletedGroups =
+          (data['deletedGroups'] as num?)?.toInt() ?? 0;
 
-    final attendanceSnapshot = await firestore.collection('attendance').get();
-
-    int deletedCount = 0;
-
-    for (final groupDoc in attendanceSnapshot.docs) {
-      final expiredRecords = await groupDoc.reference
-          .collection('records')
-          .where('expiredAt', isLessThan: Timestamp.now())
-          .get();
-      AppLog.d('11111111111');
-      for (final record in expiredRecords.docs) {
-        batch.delete(record.reference);
-        deletedCount++;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: this.context,
+        builder: (dialogContext) => AlertDialog(
+          content: Text(
+            trParams(
+              'تم مسح {p1} سجل حضور منتهي و{p2} مجموعة منتهية بنجاح',
+              {'p1': deletedCount, 'p2': deletedGroups},
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(tr('حسنًا')),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      AppLog.e('deleteExpiredAttendance failed', e);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              trParams(
+                'فشل مسح السجلات المنتهية: {p1} — تأكد أن دالة adminCleanupExpiredData منشورة (firebase deploy --only functions)',
+                {'p1': e},
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
       }
     }
-
-    if (deletedCount > 0) {
-      await batch.commit();
-    }
-    await deleteGroupBatch();
-
-    if (!mounted) return;
-
-    await showDialog<void>(
-      context: this.context,
-      builder: (dialogContext) => AlertDialog(
-        content: Text(trParams('تم مسح {p1} سجل حضور منتهي بنجاح', {'p1': deletedCount})),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child:  Text(tr('حسنًا')),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-    });
   }
 
-  Future<void> deleteGroupBatch() async {
-    final firestore = FirebaseFirestore.instance;
-    final batch = firestore.batch();
-    await firestore
-        .collection('groups')
-        .where('willDeleteAt', isLessThan: Timestamp.fromDate(DateTime.now()))
-        .get()
-        .then((snapshot) async {
-          for (final doc in snapshot.docs) {
-            batch.delete(doc.reference);
-            final groupRef = firestore.collection('groups').doc(doc.id);
-            batch.delete(groupRef);
-
-            // ===== teams =====
-            final teamRef = firestore.collection('teams').doc(doc.id);
-            final teamsSnapshot = await teamRef.collection('members').get();
-
-            for (final item in teamsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-
-            batch.delete(teamRef);
-            //====== users ======
-            final usersRef = firestore.collection('faceEmbedding').doc(doc.id);
-            final usersSnapshot = await usersRef.collection('users').get();
-
-            for (final item in usersSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-
-            batch.delete(teamRef);
-
-            // ===== tasks =====
-            final tasksRef = firestore.collection('tasks').doc(doc.id);
-            final taskItemsSnapshot = await tasksRef.collection('items').get();
-
-            for (final item in taskItemsSnapshot.docs) {
-              final worksSnapshot = await item.reference
-                  .collection('works')
-                  .get();
-
-              for (final work in worksSnapshot.docs) {
-                batch.delete(work.reference);
-              }
-
-              batch.delete(item.reference);
-            }
-            batch.delete(tasksRef);
-
-            // ===== assets =====
-            final assetsRef = firestore.collection('assets').doc(doc.id);
-            final assetItemsSnapshot = await assetsRef
-                .collection('items')
-                .get();
-
-            for (final item in assetItemsSnapshot.docs) {
-              final worksSnapshot = await item.reference
-                  .collection('works')
-                  .get();
-
-              for (final work in worksSnapshot.docs) {
-                batch.delete(work.reference);
-              }
-
-              batch.delete(item.reference);
-            }
-            batch.delete(assetsRef);
-            /////////////warehouse///////////////
-            final warehouseRef = firestore.collection('inventory').doc(doc.id);
-            final warehouseItemsSnapshot = await warehouseRef
-                .collection('items')
-                .get();
-
-            for (final item in warehouseItemsSnapshot.docs) {
-              final worksSnapshot = await item.reference
-                  .collection('movements')
-                  .get();
-
-              for (final work in worksSnapshot.docs) {
-                batch.delete(work.reference);
-              }
-
-              batch.delete(item.reference);
-            }
-            batch.delete(warehouseRef);
-
-            // ===== attendance =====
-            final attendanceRef = firestore
-                .collection('attendance')
-                .doc(doc.id);
-
-            final recordsSnapshot = await attendanceRef
-                .collection('records')
-                .get();
-
-            for (final record in recordsSnapshot.docs) {
-              batch.delete(record.reference);
-            }
-
-            batch.delete(attendanceRef);
-            //========= faceEmbedding ======
-            final faceEmbeddingRef = firestore
-                .collection('faceEmbedding')
-                .doc(doc.id);
-            final faceEmbeddingItemsSnapshot = await faceEmbeddingRef
-                .collection('users')
-                .get();
-            for (final item in faceEmbeddingItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(faceEmbeddingRef);
-            // =====  invoices =====
-            final invoicesRef = firestore.collection('invoices').doc(doc.id);
-            final invoiceItemsSnapshot = await invoicesRef
-                .collection('items')
-                .get();
-
-            for (final item in invoiceItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(invoicesRef);
-            //======customers ======
-            final customersRef = firestore
-                .collection('customersSuppliers')
-                .doc(doc.id);
-            final customersItemsSnapshot = await customersRef
-                .collection('persons')
-                .get();
-
-            for (final item in customersItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(customersRef);
-            //========employees ======
-            final employeesRef = firestore
-                .collection('employees_permissions')
-                .doc(doc.id);
-            final employeesItemsSnapshot = await employeesRef
-                .collection('items')
-                .get();
-            for (final item in employeesItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(employeesRef);
-            //==========store_orders========
-            final storeOrdersRef = firestore
-                .collection('store_orders')
-                .doc(doc.id);
-            final storeOrdersItemsSnapshot = await storeOrdersRef
-                .collection('items')
-                .get();
-            for (final item in storeOrdersItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(storeOrdersRef);
-            //=========stores========
-            final storesRef = firestore.collection('stores').doc(doc.id);
-            final storesItemsSnapshot = await storesRef
-                .collection('items')
-                .get();
-            for (final item in storesItemsSnapshot.docs) {
-              batch.delete(item.reference);
-            }
-            batch.delete(storesRef);
-
-            // ===== COMMIT =====
-            await batch.commit();
-            await FirebaseStorage.instance.ref('users/${doc.id}').delete();
-            await FirebaseStorage.instance.ref('stores/${doc.id}').delete();
-          }
-        });
-
-    // ===== groups =====
-  }
 }

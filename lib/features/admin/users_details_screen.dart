@@ -31,78 +31,128 @@ class _UserDetailsState extends State<UserDetails> {
         .doc(widget.groupId)
         .get();
 
-    final results = await Future.wait<QuerySnapshot<Map<String, dynamic>>>([
-      firestore
+    // [إصلاح متابعة المجموعات] كل قسم يُحمّل مستقلاً: Future.wait
+    // واحد كان يفشل كلياً عند رفض أي قسم واحد (permission-denied)
+    // فتظهر شاشة خطأ عامة بدل بيانات المجموعة نفسها. القسم المرفوض
+    // يُعرض فارغاً ويُسجّل سببه، وباقي الأقسام تعمل طبيعياً.
+    Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> loadSection(
+      String label,
+      Query<Map<String, dynamic>> query,
+    ) async {
+      try {
+        final snap = await query.get();
+        return snap.docs;
+      } catch (e) {
+        debugPrint('Group overview section "$label" failed: $e');
+        return const [];
+      }
+    }
+
+    final results = await Future.wait([
+      loadSection(
+        'الأعضاء',
+        firestore
           .collection('teams')
           .doc(widget.groupId)
           .collection('members')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'بصمات الوجه',
+        firestore
           .collection('faceEmbedding')
           .doc(widget.groupId)
           .collection('users')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'المهام',
+        firestore
           .collection('tasks')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'الأصول',
+        firestore
           .collection('assets')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'المخزون',
+        firestore
           .collection('inventory')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'سجلات الحضور',
+        firestore
           .collection('attendance')
           .doc(widget.groupId)
           .collection('records')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'الفواتير',
+        firestore
           .collection('invoices')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'العملاء والموردون',
+        firestore
           .collection('customersSuppliers')
           .doc(widget.groupId)
           .collection('persons')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'صلاحيات الموظفين',
+        firestore
           .collection('employees_permissions')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'طلبات المتجر',
+        firestore
           .collection('store_orders')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
-      firestore
+          ,
+      ),
+      loadSection(
+        'منتجات المتجر',
+        firestore
           .collection('stores')
           .doc(widget.groupId)
           .collection('items')
-          .get(),
+          ,
+      ),
     ]);
 
     return _GroupOverview(
       group: groupSnapshot.data() ?? <String, dynamic>{},
       sections: {
-        'الأعضاء': results[0].docs,
-        'بصمات الوجه': results[1].docs,
-        'المهام': results[2].docs,
-        'الأصول': results[3].docs,
-        'المخزون': results[4].docs,
-        'سجلات الحضور': results[5].docs,
-        'الفواتير': results[6].docs,
-        'العملاء والموردون': results[7].docs,
-        'صلاحيات الموظفين': results[8].docs,
-        'طلبات المتجر': results[9].docs,
-        'منتجات المتجر': results[10].docs,
+        'الأعضاء': results[0],
+        'بصمات الوجه': results[1],
+        'المهام': results[2],
+        'الأصول': results[3],
+        'المخزون': results[4],
+        'سجلات الحضور': results[5],
+        'الفواتير': results[6],
+        'العملاء والموردون': results[7],
+        'صلاحيات الموظفين': results[8],
+        'طلبات المتجر': results[9],
+        'منتجات المتجر': results[10],
       },
     );
   }
@@ -271,22 +321,26 @@ class _UserDetailsState extends State<UserDetails> {
 
     // [متابعة H2 — تقرير v3 Update] القراءة تبقى من العميل (صاحبها
     // يقرأ مستنده)، أما الكتابة فانتقلت للدالة السحابية adminSetSubscription.
-    final userSnap = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(adminId)
-        .get();
-
-    if (!userSnap.exists) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-         SnackBar(content: Text(tr('لم يتم العثور على بيانات المستخدم'))),
-      );
-
-      return;
+    //
+    // [إصلاح فترة السماح] القراءة قد تُرفض (permission-denied) إن لم
+    // تكن قواعد users تسمح لأدمن المنصة بقراءة مستندات الآخرين —
+    // فكان الاستثناء يوقف فتح حوار التعديل أصلاً قبل أي كتابة.
+    // الآن أي فشل قراءة يُحتمل: نفتح الحوار بتاريخ اليوم ونكمل
+    // (الحوار يعرض «غير متاح» بدلاً من التوقف)،
+    // والكتابة نفسها خادمية عبر adminSetSubscription فلا تتأثر.
+    Map<String, dynamic> data = const {};
+    try {
+      final userSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(adminId)
+          .get();
+      if (userSnap.exists) {
+        data = userSnap.data() ?? const {};
+      }
+    } catch (e) {
+      // نتابع بلا بيانات حالية — الحوار سيبدأ من اليوم.
+      data = const {};
     }
-
-    final data = userSnap.data()!;
 
     DateTime expiredAt;
 
@@ -304,6 +358,9 @@ class _UserDetailsState extends State<UserDetails> {
     if (!mounted) return;
 
     DateTime selectedDate = expiredAt;
+    // [إصلاح] إن لم تُقرأ بيانات فعلية (غياب/رفض) نعلّم ذلك لنعرض
+    // «غير متاح» في الحوار بدل تاريخ اليوم المضلل كأنه الحالي.
+    final bool hasCurrentExpiry = expiredValue != null;
 
     await showDialog(
       context: context,
@@ -327,7 +384,9 @@ class _UserDetailsState extends State<UserDetails> {
                   const SizedBox(height: 12),
 
                   Text(
-                    DateFormat('yyyy/MM/dd - hh:mm a').format(expiredAt),
+                    hasCurrentExpiry
+                        ? DateFormat('yyyy/MM/dd - hh:mm a').format(expiredAt)
+                        : tr('غير متاح حالياً — اختر تاريخاً جديداً'),
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,

@@ -100,13 +100,24 @@ class _CreategroupState extends State<Creategroup> {
     'الحضور والانصراف': true,
   };
   int? maxGroup;
-  getMaxGroups() {
-    FirebaseFirestore.instance.collection('users').doc(uid).get().then((doc2) {
+  Future<void> getMaxGroups() async {
+    // [إصلاح] مستند غائب أو فشل قراءة كانا ينهاران بـ data2! هنا.
+    // الدالة السحابية createGroup تفرض الحد خادمياً أصلاً، فالافتراضي
+    // الآمن 3 عند أي غياب — والواجهة تعرض رسالة الحد من الخادم.
+    try {
+      final doc2 = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      if (!mounted) return;
       final data2 = doc2.data();
       setState(() {
-        maxGroup = data2!['maxGroups'] ?? 3;
+        final value = data2?['maxGroups'];
+        maxGroup = value is num ? value.toInt() : 3;
       });
-    });
+    } catch (_) {
+      if (mounted) setState(() => maxGroup = 3);
+    }
   }
 
   Future<String?> getGooglePhoneNumber() async {
@@ -219,36 +230,53 @@ class _CreategroupState extends State<Creategroup> {
   }
 
   /// 🔹 التحقق من حالة الاشتراك
-  void _checkSubscriptionStatus() async {
-    AppLog.d('1111111111111111111111');
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .get()
-        .then((doc) {
-          if (!doc.exists) {
-            if (mounted) setState(() => isUsed = false);
-            return;
-          }
-
-          final data = doc.data() as Map<String, dynamic>;
-          final List users = data['users'] ?? [];
-
-          if (mounted) {
-            setState(() {
-              isUsed = users.contains(uid);
-              // تصحيح: تحويل Timestamp من فايربيس إلى DateTime
-              if (data['expiredAt'] != null) {
-                expiredAt = (data['expiredAt'] as Timestamp).toDate();
-              }
-              status = data['status'];
-            });
-          }
-        })
-        .catchError((e) {
-          debugPrint("Error fetching subscription: $e");
+  ///
+  /// [إصلاح فترة السماح/الاشتراك] الخللان السابقان:
+  ///  1. الدالة `void ... async` والمستدعي لا ينتظرها، فكان
+  ///     `_handleGroupCreation` يقرأ isUsed/expiredAt فوراً قبل
+  ///     اكتمال القراءة من Firestore ويتخذ قرار التجربة/الانتهاء
+  ///     بقيم افتراضية قديمة.
+  ///  2. `isUsed = data['users'].contains(uid)`: حقل users لا يُكتب
+  ///     إلا عند بدء التجربة المجانية (startFreeTrial) — المشترك
+  ///     المدفوع أو الممدّد يدوياً من الأدمن قد لا يحمله أصلاً
+  ///     فيُعامل كجديد وتظهر له نافذة التجربة بدل المتابعة،
+  ///     ولا يُفحص انتهاؤه أصلاً.
+  /// الآن: Future حقيقي يُنتظر قبل أي قرار، وisUsed = وجود تاريخ
+  /// انتهاء أو وجود uid في users (أي اشتراك/تجربة مسجلة فعلاً).
+  Future<void> _checkSubscriptionStatus() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      if (!mounted) return;
+      if (!doc.exists) {
+        setState(() {
+          isUsed = false;
+          expiredAt = null;
+          status = null;
         });
-    AppLog.d('2222222222222222222222222');
+        return;
+      }
+      final data = doc.data() as Map<String, dynamic>;
+      final List<dynamic> users = (data['users'] as List?) ?? const [];
+      final rawExpiry = data['expiredAt'];
+      setState(() {
+        isUsed = users.contains(uid) || rawExpiry != null;
+        if (rawExpiry is Timestamp) {
+          expiredAt = rawExpiry.toDate();
+        } else if (rawExpiry is DateTime) {
+          expiredAt = rawExpiry;
+        } else {
+          expiredAt = null;
+        }
+        status = data['status']?.toString();
+      });
+    } catch (e) {
+      // فشل القراءة لا يجب أن يمنع الإنشاء: الدالة السحابية
+      // createGroup تعيد فحص الاشتراك والحد الأقصى خادمياً أصلاً.
+      debugPrint("Error fetching subscription: $e");
+    }
   }
 
   /// 🔹 عرض نافذة المراجعة قبل الإنشاء
@@ -296,7 +324,9 @@ class _CreategroupState extends State<Creategroup> {
       'createGroup2': FieldValue.increment(1),
     }, SetOptions(merge: true));
 
-    _checkSubscriptionStatus();
+    // [إصلاح] انتظار فحص الاشتراك قبل قراءة isUsed/expiredAt —
+    // بدونه كانت القرارات التالية تُبنى على قيم افتراضية قديمة.
+    await _checkSubscriptionStatus();
 
     setState(() => _loading = true);
 
