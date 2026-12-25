@@ -19,6 +19,8 @@ import 'package:maintenance/core/localization/language_selector.dart';
 import 'package:maintenance/core/services/billing_service.dart';
 import 'package:in_app_review/in_app_review.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
+import 'package:maintenance/core/utils/platform_image.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 
 List<QueryDocumentSnapshot<Object?>> groups = [];
 final BillingService billingService = BillingService();
@@ -337,14 +339,21 @@ class _HomepageState extends State<Homepage>
                         child: Column(
                           children: [
                             const SizedBox(height: 20),
-                            const HexagonImage(
-                              imagePath: 'images/2.png',
-                              size: 160.0,
+                            PageContainer(
+                              maxWidth: Breakpoints.compactMaxWidth,
+                              child: Column(
+                                children: [
+                                  HexagonImage(
+                                    imagePath: 'images/2.png',
+                                    size: context.isDesktop ? 140 : 160,
+                                  ),
+                                  const SizedBox(height: 30),
+                                  _buildQuickActions(),
+                                  const SizedBox(height: 30),
+                                  _buildSectionTitle(tr('مجموعاتك النشطة')),
+                                ],
+                              ),
                             ),
-                            const SizedBox(height: 30),
-                            _buildQuickActions(),
-                            const SizedBox(height: 30),
-                            _buildSectionTitle(tr('مجموعاتك النشطة')),
                           ],
                         ),
                       ),
@@ -571,17 +580,35 @@ class _HomepageState extends State<Homepage>
         }
         return SliverList(
           delegate: SliverChildBuilderDelegate(
-            (context, index) => _ModernGroupTile(
-              groupId: groups[index].id,
-              uid: uid,
-              billingService: billingService,
-              onLoadingChanged: (value) {
-                if (!mounted) return;
-                setState(() {
-                  isLoading = value;
-                });
-              },
-            ),
+            (context, index) => context.isDesktop
+                ? Container(
+                    alignment: Alignment.topCenter,
+                    constraints: const BoxConstraints(
+                      maxWidth: Breakpoints.compactMaxWidth,
+                    ),
+                    child: _ModernGroupTile(
+                      groupId: groups[index].id,
+                      uid: uid,
+                      billingService: billingService,
+                      onLoadingChanged: (value) {
+                        if (!mounted) return;
+                        setState(() {
+                          isLoading = value;
+                        });
+                      },
+                    ),
+                  )
+                : _ModernGroupTile(
+                    groupId: groups[index].id,
+                    uid: uid,
+                    billingService: billingService,
+                    onLoadingChanged: (value) {
+                      if (!mounted) return;
+                      setState(() {
+                        isLoading = value;
+                      });
+                    },
+                  ),
             childCount: groups.length,
           ),
         );
@@ -598,10 +625,17 @@ class _HomepageState extends State<Homepage>
           UserAccountsDrawerHeader(
             decoration: const BoxDecoration(color: Colors.transparent),
             currentAccountPicture: CircleAvatar(
-              backgroundImage: user?.photoURL != null
-                  ? NetworkImage(user!.photoURL!)
-                  : null,
-              child: user?.photoURL == null ? const Icon(Icons.person) : null,
+              backgroundColor: Colors.white24,
+              child: user?.photoURL != null
+                  ? ClipOval(
+                      child: WebImage(
+                        src: user!.photoURL!,
+                        width: 80,
+                        height: 80,
+                        fit: BoxFit.cover,
+                      ),
+                    )
+                  : const Icon(Icons.person, color: Colors.white),
             ),
             accountName: Text(user?.displayName ?? tr('مستخدم Servexia')),
             accountEmail: Text(user?.email ?? ''),

@@ -392,6 +392,16 @@ class MyApp extends StatelessWidget {
             colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
             useMaterial3: true,
             fontFamily: "ElMessiri",
+            // تصميم أفضل على شاشات الكمبيوتر: كثافة بصرية تلقائية
+            // (أكثر إحكاماً على سطح المكتب) + شريط تمرير أنيق.
+            visualDensity: VisualDensity.adaptivePlatformDensity,
+            scrollbarTheme: ScrollbarThemeData(
+              thickness: WidgetStateProperty.all(8),
+              radius: const Radius.circular(8),
+              thumbColor: WidgetStateProperty.all(
+                Colors.teal.withValues(alpha: 0.55),
+              ),
+            ),
           ),
           routerConfig: _router,
         );

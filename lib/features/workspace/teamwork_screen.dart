@@ -23,6 +23,7 @@ import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 import 'package:maintenance/core/utils/platform_image.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 
 class TeamScreen extends StatefulWidget {
   final String groupId;
@@ -221,9 +222,11 @@ class _TeamScreenState extends State<TeamScreen> {
           ],
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      body: PageContainer(
+        maxWidth: 900,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
@@ -261,6 +264,7 @@ class _TeamScreenState extends State<TeamScreen> {
           const SizedBox(height: 10),
           _memberTile(),
         ],
+      ),
       ),
     );
   }

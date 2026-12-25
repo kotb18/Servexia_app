@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:maintenance/features/store/store_model.dart';
 import 'package:maintenance/features/store/store_service.dart';
 import 'package:maintenance/core/utils/platform_image.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
 
@@ -133,9 +134,11 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
   Widget _buildDashboardView(BuildContext context, StoreModel store) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: PageContainer(
+        maxWidth: context.isDesktop ? 1000 : double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           // بطاقة معلومات المتجر
           Card(
             child: Padding(
@@ -273,7 +276,8 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
               ).toString(),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

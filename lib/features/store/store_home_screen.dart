@@ -10,6 +10,7 @@ import 'package:maintenance/features/store/store_model.dart';
 import 'package:maintenance/features/store/store_product_detail_screen.dart';
 import 'package:maintenance/features/store/store_service.dart';
 import 'package:maintenance/core/utils/platform_image.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 import 'package:maintenance/features/auth/sign_in_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -237,8 +238,18 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
       body: CustomScrollView(
         slivers: [
           _buildSliverAppBar(isMobile),
-          SliverToBoxAdapter(child: _buildStoreHeader(isMobile)),
-          SliverToBoxAdapter(child: _buildSearchSection(isMobile)),
+          SliverToBoxAdapter(
+            child: PageContainer(
+              maxWidth: Breakpoints.contentMaxWidth,
+              child: _buildStoreHeader(isMobile),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: PageContainer(
+              maxWidth: Breakpoints.compactMaxWidth,
+              child: _buildSearchSection(isMobile),
+            ),
+          ),
           if (!widget.isPreview && isMobile)
             SliverToBoxAdapter(child: _buildQuickActionBar()),
           _buildProductsGrid(),
@@ -682,7 +693,9 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
             : 2;
 
         return SliverToBoxAdapter(
-          child: FirestorePagination(
+          child: PageContainer(
+            maxWidth: Breakpoints.contentMaxWidth,
+            child: FirestorePagination(
             // 🔑 مفتاح لإعادة البناء عند تغير البحث
             key: ValueKey(_searchQuery),
 
@@ -725,6 +738,7 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
               final item = InventoryItemModel.fromFirestore(doc);
               return _buildProductCard(item);
             },
+          ),
           ),
         );
       },

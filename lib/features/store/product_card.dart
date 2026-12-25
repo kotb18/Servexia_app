@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:maintenance/features/store/inventory_item_model.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
+import 'package:maintenance/core/utils/platform_image.dart';
 
 class ProductCard extends StatelessWidget {
   final InventoryItemModel item;
@@ -38,11 +39,10 @@ class ProductCard extends StatelessWidget {
                       top: Radius.circular(12),
                     ),
                     child: item.imagesList.isNotEmpty
-                        ? Image.network(
-                            item.imagesList.first,
+                        ? WebImage(
+                            src: item.imagesList.first,
                             width: double.infinity,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => _buildPlaceholder(),
                           )
                         : _buildPlaceholder(),
                   ),

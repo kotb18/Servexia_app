@@ -23,6 +23,7 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 
 // [L2 — تقرير المراجعة الشاملة] التقسيم إلى
 // ملفات part داخل نفس المكتبة — بلا أي تغيير سلوكي:
@@ -883,8 +884,10 @@ class _InvoicePageState extends State<InvoicePage>
             const SizedBox(width: 8),
           ],
         ),
-        body: Column(
-          children: [
+        body: PageContainer(
+          maxWidth: 900,
+          child: Column(
+            children: [
             // Filter Chips
             if (!isEditMode)
               Container(
@@ -1044,6 +1047,7 @@ class _InvoicePageState extends State<InvoicePage>
                     ),
             ),
           ],
+          ),
         ),
       ),
     );

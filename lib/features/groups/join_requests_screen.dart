@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
+import 'package:maintenance/core/utils/platform_image.dart';
 
 class AdminApprovalPage extends StatefulWidget {
   final String groupId;
@@ -55,7 +56,10 @@ class _AdminApprovalPageState extends State<AdminApprovalPage> {
                       child:
                           member['photoURL'] != null &&
                               member['photoURL'].isNotEmpty
-                          ? Image.network(member['photoURL'], fit: BoxFit.cover)
+                          ? WebImage(
+                              src: member['photoURL'],
+                              fit: BoxFit.cover,
+                            )
                           : Container(
                               color: Colors.grey,
                               child: const Icon(

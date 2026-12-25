@@ -15,6 +15,7 @@ import 'package:maintenance/core/localization/locale_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:maintenance/core/localization/language_selector.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
+import 'package:maintenance/core/utils/responsive.dart';
 
 Future<String?> aa = FirebaseMessaging.instance.getToken();
 String? creatorId;
@@ -399,8 +400,13 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 _buildHeader(data),
                 const SizedBox(height: 16),
 
-                /// 📊 DASHBOARD
-                Expanded(child: _buildDashboard(isAdmin)),
+                /// 📊 DASHBOARD — بعرض محدود وموسّط على شاشات الكمبيوتر
+                Expanded(
+                  child: PageContainer(
+                    maxWidth: Breakpoints.contentMaxWidth,
+                    child: _buildDashboard(isAdmin),
+                  ),
+                ),
               ],
             ),
           ),
