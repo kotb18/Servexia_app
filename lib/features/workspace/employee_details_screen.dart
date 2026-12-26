@@ -49,7 +49,10 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
     'إنهاء المهام': false,
     'طلبات الانضمام': false,
     'الحضور والانصراف': false,
-    'الحسابات': false,
+    'التقارير المالية': false,
+    'إدخال القيود المحاسبية': false,
+    'التسويات المحاسبية': false,
+    'الإقفال والاستعادة': false,
   };
 
   @override
@@ -922,7 +925,6 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         break;
       case 'إضافة مهمة':
         icon = Icons.build_outlined;
-        break;
       case 'إنهاء المهام':
         icon = Icons.done;
         break;
@@ -932,8 +934,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
       case 'الحضور والانصراف':
         icon = Icons.face;
         break;
-      case 'الحسابات':
-        icon = Icons.account_balance_wallet_outlined;
+      case 'التقارير المالية':
+        icon = Icons.bar_chart_outlined;
+        break;
+      case 'إدخال القيود المحاسبية':
+        icon = Icons.edit_note_outlined;
+        break;
+      case 'التسويات المحاسبية':
+        icon = Icons.balance_outlined;
+        break;
+      case 'الإقفال والاستعادة':
+        icon = Icons.lock_clock_outlined;
         break;
       default:
         icon = Icons.check_circle_outline;

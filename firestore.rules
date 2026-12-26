@@ -471,14 +471,30 @@ service cloud.firestore {
       return entryOk && voucherOk;
     }
 
+    // قراءة البيانات المالية: المشرف أو من له صلاحية مالية
+    function isFinanceUser(gid) {
+      return hasPermission(gid, 'التقارير المالية')
+        || hasPermission(gid, 'إدخال القيود المحاسبية')
+        || hasPermission(gid, 'الإقفال والاستعادة');
+    }
+
+    // بيانات يحتاجها الترحيل من الفواتير والمخزن والمتجر أيضاً
+    function canReadPostingData(gid) {
+      return isFinanceUser(gid)
+        || hasPermission(gid, 'التسويات المحاسبية')
+        || hasPermission(gid, 'الفواتير والمشتريات')
+        || hasPermission(gid, 'المخازن')
+        || hasPermission(gid, 'المتجر الإليكتروني');
+    }
+
     match /accounting/{gid} {
-      // الجذر: قراءة للأعضاء؛ الكتابة مقيدة بدقة [إصلاح H3]:
+      // الجذر: قراءة لأصحاب الصلاحيات المالية/التشغيلية؛ الكتابة مقيدة بدقة [إصلاح H3]:
       //  (أ) إنشاء عند التفعيل (تهيئة الدليل)
       //  (ب) زيادة العدادات +1 بالضبط لصاحب إدخال القيود
       //  (ج) lockedUntil (+ترقيم قيد الإقفال) لصاحب الإقفال والاستعادة
       //  [إصلاح H8] أُزيل فرع الكتابة الواسعة للاستعادة (د) — صارت
       //  عبر الدالة السحابية restoreAccountingBackup الموثقة
-      allow read: if isGroupMember(gid);
+      allow read: if canReadPostingData(gid);
       allow create: if hasPermission(gid, 'إدخال القيود المحاسبية')
         || hasPermission(gid, 'الإقفال والاستعادة');
       allow update: if signedIn() && (
@@ -502,7 +518,7 @@ service cloud.firestore {
       allow delete: if false;
 
       match /accounts/{code} {
-        allow read: if isGroupMember(gid);
+        allow read: if canReadPostingData(gid);
         allow write: if hasPermission(gid, 'إدخال القيود المحاسبية')
           || hasPermission(gid, 'الإقفال والاستعادة');
       }
@@ -603,7 +619,7 @@ service cloud.firestore {
       }
 
       match /recurring/{id} {
-        allow read: if isGroupMember(gid);
+        allow read: if isFinanceUser(gid);
         allow create, update: if hasPermission(gid, 'إدخال القيود المحاسبية');
         // [إصلاح 5.2] لا حذف لقيد متكرر نُفذ فعلاً — أوقفه بدلاً من حذفه
         allow delete: if hasPermission(gid, 'إدخال القيود المحاسبية')
@@ -611,7 +627,7 @@ service cloud.firestore {
       }
 
       match /closings/{closingId} {
-        allow read: if isGroupMember(gid);
+        allow read: if canReadPostingData(gid);
         // [إصلاح P0 — التقرير] الإقفال وعكسه صلاحية إدارية منفصلة؛
         // سجل الإقفال لا يُحذف — يُعكس بحالة معكوسة دائمة
         allow create: if hasPermission(gid, 'الإقفال والاستعادة');
@@ -620,7 +636,7 @@ service cloud.firestore {
       }
 
       match /backups/{backupId} {
-        allow read: if isGroupMember(gid);
+        allow read: if isFinanceUser(gid);
         allow create: if hasPermission(gid, 'إدخال القيود المحاسبية') || hasPermission(gid, 'الإقفال والاستعادة');
         // حذف النسخ صلاحية إدارية؛ لا تعديل بعد الإنشاء (سجل دائم)
         allow update: if false;
@@ -634,9 +650,7 @@ service cloud.firestore {
       // employees_permissions — كان يكفي مطابقة performedBy ل uid
       // فيمكن لمستخدم مسجل تلويث سجل مجموعة أخرى دون عضوية.
       match /auditLog/{eventId} {
-        allow read: if isGroupMember(gid)
-          || (signedIn()
-              && exists(/databases/$(database)/documents/employees_permissions/$(gid)/items/$(request.auth.uid)));
+        allow read: if isFinanceUser(gid);
         allow create: if signedIn()
           && request.resource.data.performedBy == request.auth.uid
           && (isGroupMember(gid)

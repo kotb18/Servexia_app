@@ -103,7 +103,6 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
     'إنهاء المهام': false,
     'طلبات الانضمام': false,
     'الحضور والانصراف': false,
-    'الحسابات': false,
     // [إصلاح خطة 9 — فصل الصلاحيات المحاسبية]
     'التقارير المالية': false, // مشاهدة التقارير فقط
     'إدخال القيود المحاسبية': false, // قيود وسندات وشيكات ومتكررة
@@ -887,7 +886,11 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 ],
               ),
               SizedBox(height: 10),
-              if (permissions['الحسابات'] == true)
+              if (permissions['الفواتير والمشتريات'] == true ||
+                  permissions['التقارير المالية'] == true ||
+                  permissions['إدخال القيود المحاسبية'] == true ||
+                  permissions['التسويات المحاسبية'] == true ||
+                  permissions['الإقفال والاستعادة'] == true)
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
