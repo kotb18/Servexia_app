@@ -314,6 +314,7 @@ class CustomerInfo {
 }
 
 class ShippingAddress {
+  final String country;
   final String governorate;
   final String city;
   final String area;
@@ -325,6 +326,7 @@ class ShippingAddress {
   final String? notes;
 
   ShippingAddress({
+    this.country = '',
     required this.governorate,
     required this.city,
     required this.area,
@@ -338,6 +340,7 @@ class ShippingAddress {
 
   factory ShippingAddress.fromMap(Map<String, dynamic> map) {
     return ShippingAddress(
+      country: map['country'] ?? '',
       governorate: map['governorate'] ?? '',
       city: map['city'] ?? '',
       area: map['area'] ?? '',
@@ -352,6 +355,7 @@ class ShippingAddress {
 
   Map<String, dynamic> toMap() {
     return {
+      'country': country,
       'governorate': governorate,
       'city': city,
       'area': area,
@@ -373,6 +377,7 @@ class ShippingAddress {
       area,
       city,
       governorate,
+      if (country.isNotEmpty) country,
     ];
     return parts.join('، ');
   }

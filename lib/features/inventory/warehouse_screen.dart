@@ -28,6 +28,11 @@ class StoreScreen extends StatefulWidget {
   final String invoiceType;
   final String customerId;
   final bool isEditMode;
+  final String customerName;
+  final String customerPhone;
+  final String customerAddress;
+  final bool isFromConstCustomers;
+  final bool isFromWorkSpace;
   final List<Map<dynamic, dynamic>> itemsPurchase;
   final List<Map<dynamic, dynamic>> itemsSale;
   final String country;
@@ -39,6 +44,11 @@ class StoreScreen extends StatefulWidget {
     required this.invoiceType,
     required this.customerId,
     required this.isEditMode,
+    this.customerName = '',
+    this.customerPhone = '',
+    this.customerAddress = '',
+    this.isFromConstCustomers = false,
+    this.isFromWorkSpace = false,
     required this.itemsPurchase,
     required this.itemsSale,
     this.country = '',
@@ -1372,16 +1382,16 @@ class _StoreScreenState extends State<StoreScreen> {
                             (widget.invoiceType == 'بيع' ||
                                 widget.invoiceType == 'عرض سعر')
                             ? items
-                            : [],
+                            : widget.itemsSale,
                         itemsPurchase: widget.invoiceType == 'شراء'
                             ? items
-                            : [],
-                        name: '',
-                        phone: '',
-                        address: '',
+                            : widget.itemsPurchase,
+                        name: widget.customerName,
+                        phone: widget.customerPhone,
+                        address: widget.customerAddress,
                         customerId: widget.customerId,
-                        isFromConstCustomers: false,
-                        isFromWorkSpace: false,
+                        isFromConstCustomers: widget.isFromConstCustomers,
+                        isFromWorkSpace: widget.isFromWorkSpace,
                         type: widget.invoiceType,
                         isFormStore: false,
                         isEditMode: widget.isEditMode,

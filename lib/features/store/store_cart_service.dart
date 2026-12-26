@@ -256,7 +256,7 @@ class StoreCartService {
 
     try {
       final snapshots = await FirebaseFirestore.instance
-          .collection('inventory')
+          .collection('store_products')
           .doc(groupId)
           .collection('items')
           .where(FieldPath.documentId, whereIn: skus)

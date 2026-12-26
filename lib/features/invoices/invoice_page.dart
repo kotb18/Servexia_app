@@ -1036,6 +1036,7 @@ class _InvoicePageState extends State<InvoicePage>
                       address: widget.address,
                       customerId: widget.customerId,
                       isFromConstCustomers: widget.isFromConstCustomers,
+                      isFromWorkSpace: widget.isFromWorkSpace,
                       state: state,
                       invoiceType: selectedType,
                       isEditMode: isEditMode,
@@ -1072,6 +1073,7 @@ class InvoicePageDesign extends StatefulWidget {
   final String address;
   final String customerId;
   final bool isFromConstCustomers;
+  final bool isFromWorkSpace;
   final InvoiceState state;
   final InvoiceTypeModel invoiceType;
   final bool isEditMode;
@@ -1092,6 +1094,7 @@ class InvoicePageDesign extends StatefulWidget {
     required this.address,
     required this.customerId,
     required this.isFromConstCustomers,
+    required this.isFromWorkSpace,
     required this.state,
     required this.invoiceType,
     required this.itemsPurchase,

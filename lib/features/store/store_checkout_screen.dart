@@ -600,6 +600,7 @@ class _StoreCheckoutScreenState extends State<StoreCheckoutScreen> {
                     : _fullWhatsapp),
         ),
         shippingAddress: ShippingAddress(
+          country: _countryValue.trim(),
           governorate: _governorateController.text.trim(),
           city: _cityController.text.trim(),
           area: _areaController.text.trim(),

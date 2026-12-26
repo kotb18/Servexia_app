@@ -20,6 +20,12 @@ class AddInventoryItemScreen extends StatefulWidget {
   final String customerId;
   final bool isEditMode;
   final List itemsPurchase;
+  final List<Map> itemsSale;
+  final String customerName;
+  final String customerPhone;
+  final String customerAddress;
+  final bool isFromConstCustomers;
+  final bool isFromWorkSpace;
   final bool isFromWarehouseScreen;
 
   const AddInventoryItemScreen({
@@ -30,6 +36,12 @@ class AddInventoryItemScreen extends StatefulWidget {
     required this.customerId,
     required this.isEditMode,
     required this.itemsPurchase,
+    this.itemsSale = const [],
+    this.customerName = '',
+    this.customerPhone = '',
+    this.customerAddress = '',
+    this.isFromConstCustomers = false,
+    this.isFromWorkSpace = false,
     required this.isFromWarehouseScreen,
   });
 
@@ -354,35 +366,65 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
           builder: (_) => InvoicePage(
             groupId: widget.groupId,
             isEditMode: widget.isEditMode,
-            itemsSale: [],
-            itemsPurchase: [
-              {
-                'id': sku,
-                'isInventoryItem': false,
-                'name': nameController.text.trim(),
-                'sku': sku,
-                'quantity': quantity,
-                'unit': unitController.text.trim(),
-                'location': locationController.text.trim(),
-                'notes': notesController.text.trim(),
-                'createdAt': FieldValue.serverTimestamp(),
-                'price': price,
-                'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
-                'coast': cost, // توافق مع الحقل القديم
-                'isInStore': false,
-                'imagesList': [],
-                'isNewlyAdded': true,
-                'isWeighted': isWeighted ?? false,
-              },
-              ...widget.itemsPurchase,
-            ],
+            itemsSale: widget.invoiceType == 'شراء'
+                ? widget.itemsSale
+                : [
+                    {
+                      'id': sku,
+                      'isInventoryItem': false,
+                      'name': nameController.text.trim(),
+                      'sku': sku,
+                      'quantity': quantity,
+                      'unit': unitController.text.trim(),
+                      'location': locationController.text.trim(),
+                      'notes': notesController.text.trim(),
+                      'createdAt': FieldValue.serverTimestamp(),
+                      'price': price,
+                      'cost': cost,
+                      'coast': cost,
+                      'isInStore': false,
+                      'imagesList': [],
+                      'isNewlyAdded': true,
+                      'isWeighted': isWeighted ?? false,
+                    },
+                    ...widget.itemsSale,
+                  ],
+            itemsPurchase: widget.invoiceType == 'شراء'
+                ? <Map<dynamic, dynamic>>[
+                    <dynamic, dynamic>{
+                      'id': sku,
+                      'isInventoryItem': false,
+                      'name': nameController.text.trim(),
+                      'sku': sku,
+                      'quantity': quantity,
+                      'unit': unitController.text.trim(),
+                      'location': locationController.text.trim(),
+                      'notes': notesController.text.trim(),
+                      'createdAt': FieldValue.serverTimestamp(),
+                      'price': price,
+                      'cost': cost,
+                      'coast': cost,
+                      'isInStore': false,
+                      'imagesList': [],
+                      'isNewlyAdded': true,
+                      'isWeighted': isWeighted ?? false,
+                    },
+                    ...widget.itemsPurchase.map<Map<dynamic, dynamic>>(
+                      (item) => Map<dynamic, dynamic>.from(item as Map),
+                    ),
+                  ]
+                : widget.itemsPurchase
+                      .map<Map<dynamic, dynamic>>(
+                        (item) => Map<dynamic, dynamic>.from(item as Map),
+                      )
+                      .toList(),
             isFormStore: false,
-            name: '',
-            phone: '',
-            address: '',
+            name: widget.customerName,
+            phone: widget.customerPhone,
+            address: widget.customerAddress,
             customerId: widget.customerId,
-            isFromConstCustomers: false,
-            isFromWorkSpace: false,
+            isFromConstCustomers: widget.isFromConstCustomers,
+            isFromWorkSpace: widget.isFromWorkSpace,
             type: widget.invoiceType,
           ),
         ),
@@ -413,7 +455,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         'createdAt': FieldValue.serverTimestamp(),
         'price': price,
         'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
-                'coast': cost, // توافق مع الحقل القديم
+        'coast': cost, // توافق مع الحقل القديم
         'isInStore': false,
         'imagesList': [],
         'isNewlyAdded': false,
@@ -431,7 +473,7 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
         'createdAt': FieldValue.serverTimestamp(),
         'price': price,
         'cost': cost, // [إصلاح P1-7] الحقل الرسمي للتكلفة
-                'coast': cost, // توافق مع الحقل القديم
+        'coast': cost, // توافق مع الحقل القديم
       });
       await batch.commit();
 

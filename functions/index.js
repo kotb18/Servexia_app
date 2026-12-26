@@ -87,6 +87,7 @@ const {onMessagePublished} = require("firebase-functions/v2/pubsub");
 const {defineSecret, defineBoolean} = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+const {publicProductFrom} = require("./mirrors");
 const {GoogleAuth} = require("google-auth-library");
 const {google} = require("googleapis");
 const crypto = require("crypto");
@@ -110,8 +111,8 @@ const APPCHECK_ENFORCE = defineBoolean("APPCHECK_ENFORCE", {default: false});
 // [M6] سماح مؤقت بإرسال topic أثناء الترحيل إلى الإرسال للأجهزة —
 // اضبطه true مؤقتاً (deploy --params=ALLOW_TOPIC_FALLBACK=true) إن
 // لزم، ثم أعده false بعد انتشار تحديث التطبيق الذي يسجل توكنات الأجهزة.
-const ALLOW_TOPIC_FALLBACK = defineBoolean("ALLOW_TOPIC_FALLBACK",
-  {default: false});
+const ALLOW_TOPIC_FALLBACK = defineBoolean(
+    "ALLOW_TOPIC_FALLBACK", {default: false});
 
 // ضع هنا Android applicationId الفعلي (أو اضبط PLAY_PACKAGE_NAME
 // كمتغير بيئة عند النشر لتجاوزه).
@@ -1533,7 +1534,7 @@ async function deleteGroupTree(gid) {
     "groups", "teams", "tasks", "assets", "inventory",
     "attendance", "invoices", "customersSuppliers",
     "employees_permissions", "faceEmbedding", "faceConsent",
-    "store_orders", "stores", "storeDevices", "accounting",
+    "store_orders", "stores", "storeDevices", "accounting", "store_products",
   ];
   for (const col of roots) {
     await db.recursiveDelete(db.doc(`${col}/${gid}`));
@@ -2056,7 +2057,7 @@ exports.createGroup = onCall(appCheckOptions(), async (request) => {
   }
 
   await batch.commit();
-  return {ok: true, groupId};
+  return {ok: true, groupId: gid};
 });
 
 // ============================================================
@@ -2286,7 +2287,7 @@ exports.deleteGroup = onCall(
         "groups", "teams", "tasks", "assets", "inventory",
         "attendance", "invoices", "customersSuppliers",
         "employees_permissions", "faceEmbedding", "faceConsent",
-        "store_orders", "stores", "storeDevices", "accounting",
+        "store_orders", "stores", "storeDevices", "accounting", "store_products",
       ];
       for (const col of roots) {
         await db.recursiveDelete(db.doc(`${col}/${gid}`));
@@ -2457,7 +2458,15 @@ exports.recordAttendance = onCall(appCheckOptions(), async (request) => {
       expiredAt: admin.firestore.Timestamp.fromMillis(
           now.getTime() + 90 * 24 * 60 * 60 * 1000),
     };
-    await recordRef.set(record);
+    // create() يفشل لو السجل موجود، فلا يُمسح وقت الانصراف
+    try {
+      await recordRef.create(record);
+    } catch (error) {
+      if (error.code === 6) {
+        throw new HttpsError("already-exists", "تم تسجيل الحضور اليوم بالفعل.");
+      }
+      throw error;
+    }
     await auditLog(
         gid,
         "attendance_recorded",
@@ -2619,6 +2628,19 @@ exports.placeStoreOrder = onCall(
               raw.selectedAttributes : null,
         });
       }
+      // فحص المخزون على مجموع كل سطور المنتج الواحد
+      const requested = new Map();
+      for (const it of items) {
+        requested.set(it.productId, (requested.get(it.productId) || 0) + it.quantity);
+      }
+      for (const [pid, qty] of requested) {
+        const p = productData.get(pid);
+        const available = Number(p.quantity) || 0;
+        if (qty > available) {
+          throw new HttpsError("failed-precondition",
+              `الكمية المطلوبة من "${p.name || pid}" أكبر من المتاح (${available}).`);
+        }
+      }
       subtotal = Math.round(subtotal * 100) / 100;
       const total = Math.round((subtotal + shippingFee) * 100) / 100;
 
@@ -2743,6 +2765,8 @@ exports.restoreAccountingBackup = onCall(
       const rootData = backupData.root || {};
 
       // (0) نسخة أمان تلقائية للوضع الحالي قبل الاستعادة
+      // لا استعادة بدون نسخة أمان: Firestore أولاً، ولو المستند أكبر من
+      // الحد (1MB) تُحفظ ملف JSON في Storage، ولو فشل الاثنان تتوقف العملية.
       let safetyBackupId = null;
       try {
         const accountsSnap = await db.collection(
@@ -2750,27 +2774,34 @@ exports.restoreAccountingBackup = onCall(
         const entriesSnap = await db.collection(
             `accounting/${gid}/journalEntries`).get();
         const rootSnap = await db.doc(`accounting/${gid}`).get();
+        const safetyData = {
+          accounts: accountsSnap.docs.map((d) =>
+            ({id: d.id, ...d.data()})),
+          entries: entriesSnap.docs.map((d) =>
+            ({id: d.id, ...d.data()})),
+          root: rootSnap.exists ? rootSnap.data() : {},
+        };
         const safetyRef = db.collection(
             `accounting/${gid}/backups`).doc();
-        await safetyRef.set({
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          createdByName: "نسخة أمان تلقائية قبل الاستعادة (خادمية)",
-          data: {
-            accounts: accountsSnap.docs.map((d) =>
-              ({id: d.id, ...d.data()})),
-            entries: entriesSnap.docs.map((d) =>
-              ({id: d.id, ...d.data()})),
-            root: rootSnap.exists ? rootSnap.data() : {},
-          },
-        });
-        safetyBackupId = safetyRef.id;
+        try {
+          await safetyRef.set({
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            createdByName: "نسخة أمان تلقائية قبل الاستعادة (خادمية)",
+            data: safetyData,
+          });
+          safetyBackupId = safetyRef.id;
+        } catch (_) {
+          const path = `accountingBackups/${gid}/safety_${safetyRef.id}.json`;
+          await admin.storage().bucket().file(path).save(
+              JSON.stringify(safetyData), {contentType: "application/json"});
+          safetyBackupId = path;
+        }
       } catch (error) {
-        logger.warn("safety backup failed (استمرار الاستعادة)", {
-          gid, code: error.code || "unknown",
-        });
+        logger.error("safety backup failed", {gid, code: error.code || "unknown"});
+        throw new HttpsError("aborted",
+            "تعذر حفظ نسخة الأمان، فلم تتم الاستعادة ولم تتغير البيانات.");
       }
 
-      // (1) الحسابات: استعادة كتابةً + تعطيل الغائبين (لا حذف)
       const backupAccountCodes = new Set(accounts.map((a) =>
         String(a.code || "")).filter(Boolean));
       const currentAccounts = await db.collection(
@@ -2789,8 +2820,9 @@ exports.restoreAccountingBackup = onCall(
       for (const account of accounts) {
         const code = String(account.code || "");
         if (!code) continue;
-        const {id, ...rest} = account;
-        await db.doc(`accounting/${gid}/accounts/${code}`).set(rest);
+        const accountData = {...account};
+        delete accountData.id;
+        await db.doc(`accounting/${gid}/accounts/${code}`).set(accountData);
       }
 
       // (2) القيود: عكس كل قيد أحدث من النسخة (موثق) ثم استعادة قيودها
@@ -2847,7 +2879,8 @@ exports.restoreAccountingBackup = onCall(
 
       for (const entry of entries) {
         const id = String(entry.id || "");
-        const {id: _ignored, ...entryData} = entry;
+        const entryData = {...entry};
+        delete entryData.id;
         const ref = id ?
           db.doc(`accounting/${gid}/journalEntries/${id}`) :
           db.collection(`accounting/${gid}/journalEntries`).doc();
@@ -2955,65 +2988,25 @@ exports.validateJournalEntry = onDocumentCreated(
       if (valid) return;
 
       // إبطال موثق بقيد عكسي (نفس سياسة voidEntry في التطبيق)
-      const rootSnap = await db.doc(`accounting/${gid}`).get();
-      const lastNumber = Number((rootSnap.data() || {}).lastEntryNumber) || 0;
-      const nextNumber = lastNumber + 1;
-      const reversalLines = lines.map((l) => ({
-        code: String((l && l.code) || ""),
-        name: String((l && l.name) || ""),
-        debit: Number(l && l.credit) || 0,
-        credit: Number(l && l.debit) || 0,
-      })).filter((l) => l.debit > 0 || l.credit > 0);
-      const reversalTotal = reversalLines.reduce(
-          (s, l) => s + l.debit, 0);
-
-      const reversalRef = db.doc(
-          `accounting/${gid}/journalEntries/reversal_${entryId}`);
-      const reversalSnap = await reversalRef.get();
-      if (!reversalSnap.exists && reversalLines.length > 0) {
-        await reversalRef.set({
-          entryNumber: nextNumber,
-          reference: String(data.reference || ""),
-          date: String(data.date || ""),
-          description:
-            `إبطال تلقائي: قيد غير متوازن (${entryId}) — ` +
-            "مجموع السطور لا يطابق الإجماليات المعلنة",
-          source: "auto_validation",
-          isAutoEntry: true,
-          lines: reversalLines,
-          totalDebit: reversalTotal,
-          totalCredit: reversalTotal,
-          createdAt: admin.firestore.FieldValue.serverTimestamp(),
-          createdByName: "Servexia Cloud (H7)",
-          reversalOf: entryId,
-        });
-        await db.doc(`accounting/${gid}`).update({
-          lastEntryNumber: nextNumber,
-        });
-      }
-
-      await db.doc(`accounting/${gid}/journalEntries/${entryId}`).update({
-        isVoided: true,
-        voidedAt: admin.firestore.FieldValue.serverTimestamp(),
-        voidedBy: "Servexia Cloud (H7)",
-        voidReason:
-          "إبطال تلقائي: مجموع السطور لا يطابق الإجماليات المعلنة " +
-          `(مدين معلن ${declaredDebit.toFixed(2)} مقابل سطور ` +
-          `${sumDebit.toFixed(2)} — دائن معلن ${declaredCredit.toFixed(2)}` +
-          ` مقابل سطور ${sumCredit.toFixed(2)}).`,
-        ...(reversalLines.length > 0 ?
-          {reversalEntryId: `reversal_${entryId}`} : {}),
+      // القيد غير المتوازن يُعزل ولا يُولَّد له قيد عكسي (العكسي كان غير
+      // متوازن هو الآخر فيُطلق الدالة من جديد بلا نهاية).
+      const batch = db.batch();
+      batch.set(db.doc(`accounting/${gid}/quarantinedEntries/${entryId}`), {
+        ...data,
+        quarantinedAt: admin.firestore.FieldValue.serverTimestamp(),
+        quarantineReason: "مجموع السطور لا يطابق الإجماليات المعلنة",
       });
+      batch.delete(db.doc(`accounting/${gid}/journalEntries/${entryId}`));
+      await batch.commit();
 
       await auditLog(
           gid,
-          "entry_auto_voided",
-          `إبطال تلقائي (H7) للقيد ${entryId}: ` +
-          `totalDebit=${declaredDebit}، مجموع سطور المدين=${sumDebit.toFixed(2)}، ` +
-          `totalCredit=${declaredCredit}، مجموع سطور الدائن=${sumCredit.toFixed(2)}، ` +
-          `عدد السطور=${lines.length} — القيد لا يُحذف: يُعادله قيد عكسي.`,
+          "entry_quarantined",
+          `عزل القيد ${entryId}: totalDebit=${declaredDebit}، ` +
+          `مجموع سطور المدين=${sumDebit.toFixed(2)}، totalCredit=${declaredCredit}، ` +
+          `مجموع سطور الدائن=${sumCredit.toFixed(2)}.`,
           "system",
-          {entry: entryId, reversal: `reversal_${entryId}`},
+          {entry: entryId},
       );
     },
 );
@@ -3300,5 +3293,39 @@ exports.googlePlayRtdn = onMessagePublished(
           message: error.message,
         });
       }
+    },
+);
+
+/** نسخة المتجر العامة من الصنف (بدون التكلفة والملاحظات). */
+exports.syncStoreProduct = onDocumentWritten(
+    "inventory/{groupId}/items/{itemId}",
+    async (event) => {
+      const {groupId, itemId} = event.params;
+      const target = db.doc(`store_products/${groupId}/items/${itemId}`);
+      // نقرأ الحالة الحالية لا حالة الحدث، فالأحداث قد تصل بغير ترتيب
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(db.doc(`inventory/${groupId}/items/${itemId}`));
+        const pub = snap.exists ? publicProductFrom(snap.data()) : null;
+        if (pub) {
+          tx.set(target, pub);
+        } else {
+          tx.delete(target);
+        }
+      });
+    },
+);
+
+/** أثر تدقيقي لأي تغيير في بصمة الوجه حتى يراه المشرف. */
+exports.auditFaceChange = onDocumentWritten(
+    "faceEmbedding/{groupId}/users/{userId}",
+    async (event) => {
+      const {groupId, userId} = event.params;
+      // لا نكتب سجلاً لمجموعة محذوفة
+      if (!(await db.doc(`groups/${groupId}`).get()).exists) return;
+      const before = event.data.before.exists;
+      const after = event.data.after.exists;
+      const what = !before ? "تسجيل" : (!after ? "حذف" : "تغيير");
+      await auditLog(groupId, "face_embedding_changed",
+          `${what} بصمة وجه العضو ${userId}.`, "system", {member: userId});
     },
 );

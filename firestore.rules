@@ -136,9 +136,18 @@ service cloud.firestore {
       // [إصلاح H2] المشرف يدير مجموعته لكن دون حقول الاشتراك
       // (willDeleteAt تُكتب من الخادم عند التحقق من الدفع فقط،
       // وحقول الحدود تُقرأ من مستند المستخدم الذي لا يكتبه العميل)
-      allow update, delete: if isGroupAdmin(gid)
+      // الحذف عبر دالة deleteGroup فقط
+      allow delete: if false;
+      // المالك (adminId) لا يتغير ولا يُزال. غير المالك يقدر يشيل
+      // مشرفين لكن لا يضيف.
+      allow update: if isGroupAdmin(gid)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['admins'])
+            || resource.data.get('adminId', '') == request.auth.uid
+            || resource.data.admins.hasAll(request.resource.data.admins))
+        && (!(resource.data.get('adminId', '') in resource.data.admins)
+            || resource.data.get('adminId', '') in request.resource.data.admins)
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['willDeleteAt', 'maxGroups', 'maxInventoryItems',
+             .hasAny(['adminId', 'willDeleteAt', 'maxGroups', 'maxInventoryItems',
                       'maxInvoicesPerMonth', 'maxAssets', 'maxMembers',
                       'expiredAt', 'status', 'subscriptionProductId',
                       'subscriptionUpdatedAt']);
@@ -256,8 +265,7 @@ service cloud.firestore {
         // (isInStore == true) تُقرأ للزوار في واجهة المتجر العامة —
         // بدون هذا لا يستطيع أي عميل غير عضو تصفّح المنتجات أصلاً.
         // لا يزال تعديل بيانات التكلفة مقصوراً على الأعضاء.
-        allow read: if isGroupMember(gid) || isPlatformAdmin()
-          || resource.data.isInStore == true;
+        allow read: if isGroupMember(gid) || isPlatformAdmin();
         // [إصلاح M4 — تقرير المراجعة الشاملة] فصل الصلاحيات:
         //  - إضافة صنف: create فقط (لا تعديل كميات ولا حذف)
         //  - المخازن/القيود: تعديل وإدارة كاملة
@@ -565,6 +573,10 @@ service cloud.firestore {
                   || request.resource.data.totals is map));
       }
 
+      match /quarantinedEntries/{entryId} {
+        allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow write: if false;
+      }
       match /vouchers/{voucherId} {
         allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
         allow create: if hasPermission(gid, 'إدخال القيود المحاسبية');
@@ -592,7 +604,7 @@ service cloud.firestore {
 
       match /recurring/{id} {
         allow read: if isGroupMember(gid);
-        allow write: if hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow create, update: if hasPermission(gid, 'إدخال القيود المحاسبية');
         // [إصلاح 5.2] لا حذف لقيد متكرر نُفذ فعلاً — أوقفه بدلاً من حذفه
         allow delete: if hasPermission(gid, 'إدخال القيود المحاسبية')
           && (!('lastRunAt' in resource.data) || resource.data.lastRunAt == null);
@@ -681,7 +693,7 @@ service cloud.firestore {
     match /store_products/{gid}/items/{productId} {
       // منتجات المتجر: قراءة عامة (تسوق)، إدارة للمصرح لهم
       allow read: if true;
-      allow write: if hasPermission(gid, 'المتجر الإليكتروني');
+      allow write: if false; // تكتبها دالة syncStoreProduct
     }
 
     match /store_orders/{gid}/items/{orderId} {
@@ -807,7 +819,9 @@ service cloud.firestore {
     match /webInvites/{inviteCode} {
       allow get: if signedIn();
       allow list: if false;
-      allow create, update: if isGroupAdmin(request.resource.data.groupId);
+      allow create: if isGroupAdmin(request.resource.data.groupId);
+      allow update: if isGroupAdmin(resource.data.groupId)
+        && isGroupAdmin(request.resource.data.groupId);
       allow delete: if isGroupAdmin(resource.data.groupId);
     }
 

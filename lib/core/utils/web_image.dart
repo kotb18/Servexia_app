@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui_web' as ui_web;
 
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:universal_html/universal_html.dart' as html;
 
@@ -49,7 +50,8 @@ class _WebImageState extends State<WebImage>
   @override
   void initState() {
     super.initState();
-    _resolvedSrc = _normalizeSource(widget.src);
+    final source = _normalizeSource(widget.src);
+    _resolvedSrc = _isWebUrl(source) ? source : '';
     _viewId = 'servexia-image-${_counter++}';
     ui_web.platformViewRegistry.registerViewFactory(_viewId, (int id) {
       final image = html.ImageElement()
@@ -68,6 +70,7 @@ class _WebImageState extends State<WebImage>
       _imgElement = image;
       return image;
     });
+    _resolveStorageSource(source);
   }
 
   @override
@@ -75,10 +78,11 @@ class _WebImageState extends State<WebImage>
     super.didUpdateWidget(oldWidget);
     final nextSource = _normalizeSource(widget.src);
     if (nextSource != _resolvedSrc) {
-      _resolvedSrc = nextSource;
+      _resolvedSrc = _isWebUrl(nextSource) ? nextSource : '';
       _useHtmlFallback = true;
       _htmlFallbackFailed = false;
       _imgElement?.src = _resolvedSrc;
+      _resolveStorageSource(nextSource);
     }
     if (widget.fit != oldWidget.fit) {
       _imgElement?.style.objectFit = _objectFit(widget.fit);
@@ -113,6 +117,30 @@ class _WebImageState extends State<WebImage>
     return source;
   }
 
+  bool _isWebUrl(String source) {
+    final uri = Uri.tryParse(source);
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
+  Future<void> _resolveStorageSource(String source) async {
+    if (source.isEmpty || _isWebUrl(source)) return;
+    try {
+      final reference = source.startsWith('gs://')
+          ? FirebaseStorage.instance.refFromURL(source)
+          : FirebaseStorage.instance.ref(source);
+      final downloadUrl = await reference.getDownloadURL();
+      if (!mounted || _normalizeSource(widget.src) != source) return;
+      setState(() {
+        _resolvedSrc = downloadUrl;
+        _useHtmlFallback = true;
+        _htmlFallbackFailed = false;
+      });
+    } catch (error) {
+      debugPrint('تعذر تحويل مسار Firebase Storage إلى رابط تنزيل: $error');
+      if (mounted) setState(() => _htmlFallbackFailed = true);
+    }
+  }
+
   String _objectFit(BoxFit? fit) {
     switch (fit) {
       case BoxFit.contain:
@@ -132,8 +160,7 @@ class _WebImageState extends State<WebImage>
 
   void _applyClipStyle(html.ImageElement image) {
     final clipRRect = context.findAncestorWidgetOfExactType<ClipRRect>();
-    final isCircle =
-        context.findAncestorWidgetOfExactType<ClipOval>() != null ||
+    final isCircle = context.findAncestorWidgetOfExactType<ClipOval>() != null ||
         context.findAncestorWidgetOfExactType<CircleAvatar>() != null;
 
     if (isCircle) {
@@ -210,11 +237,8 @@ class _WebImageState extends State<WebImage>
       height: widget.height,
       color: const Color(0xFFF3F6F8),
       alignment: Alignment.center,
-      child: Icon(
-        Icons.image_not_supported_outlined,
-        size: 30,
-        color: Colors.blueGrey.shade300,
-      ),
+      child: Icon(Icons.image_not_supported_outlined,
+          size: 30, color: Colors.blueGrey.shade300),
     );
   }
 }

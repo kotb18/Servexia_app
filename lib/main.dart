@@ -2,6 +2,7 @@ import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -49,6 +50,8 @@ import 'package:maintenance/features/store/store_preview_screen.dart';
 import 'package:maintenance/features/store/customer_orders_screen.dart';
 import 'package:maintenance/features/store/store_checkout_screen.dart';
 import 'package:maintenance/features/store/store_cart_service.dart';
+import 'package:maintenance/features/store/store_service.dart';
+import 'package:maintenance/features/store/store_model.dart';
 import 'package:provider/provider.dart';
 
 // ✅ Conditional import للـ Platform Setup
@@ -399,7 +402,7 @@ class MyApp extends StatelessWidget {
             pageTransitionsTheme: const PageTransitionsTheme(
               builders: {
                 TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-                TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
                 TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
                 TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
                 TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
@@ -436,26 +439,15 @@ class MyApp extends StatelessWidget {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: Color(0xFF0F766E),
-                  width: 1.5,
-                ),
+                borderSide: const BorderSide(color: Color(0xFF0F766E), width: 1.5),
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 15,
-              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
             ),
             elevatedButtonTheme: ElevatedButtonThemeData(
               style: ElevatedButton.styleFrom(
                 elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
             // تصميم أفضل على شاشات الكمبيوتر: كثافة بصرية تلقائية
@@ -478,6 +470,14 @@ class MyApp extends StatelessWidget {
 
 // GoRouter Configuration
 bool _showSplashOnStartup = true;
+
+List<Map> _routeMaps(dynamic value) {
+  if (value is! List) return <Map>[];
+  return value.whereType<Map>().map((item) => Map.from(item)).toList();
+}
+
+String _routeValue(Map extra, String key, String fallback) =>
+    (extra[key] ?? fallback).toString();
 
 final GoRouter _router = GoRouter(
   navigatorKey: appNavigatorKey,
@@ -602,9 +602,12 @@ final GoRouter _router = GoRouter(
         final groupId = state.pathParameters['groupId'] ?? '';
         final sku = state.pathParameters['sku'] ?? '';
         final service = InventoryStoreService();
+        final storeFuture = StoreService().getStoreById(groupId);
+        final feeFromUrl =
+            double.tryParse(state.uri.queryParameters['shippingFee'] ?? '');
 
         return FutureBuilder<InventoryItemModel?>(
-          future: service.getItemById(groupId, sku), // أو getItemBySku
+          future: service.getPublicItemById(groupId, sku), // أو getItemBySku
           builder: (context, snapshot) {
             // Loading
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -653,14 +656,27 @@ final GoRouter _router = GoRouter(
               );
             }
 
-            // ✅ المنتج موجود
-            return StoreProductDetailScreen(
-              groupId: groupId,
-              item: snapshot.data!,
-              shippingFee:
-                  0.0, // <-- يمكنك تعديل قيمة رسوم الشحن هنا إذا لزم الأمر
-              deviceToken: state.uri.queryParameters['deviceToken'] ?? '',
-              isPreview: state.uri.queryParameters['isPreview'] == 'true',
+            // المنتج قد يُفتح مباشرةً برابط، لذلك لا نعتمد على أن رسوم
+            // الشحن والرمز قد وصلا من شاشة المتجر السابقة.
+            return FutureBuilder<StoreModel?>(
+              future: storeFuture,
+              builder: (context, storeSnapshot) {
+                if (storeSnapshot.connectionState == ConnectionState.waiting) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final store = storeSnapshot.data;
+                return StoreProductDetailScreen(
+                  groupId: groupId,
+                  item: snapshot.data!,
+                  shippingFee: feeFromUrl ?? store?.shippingFee ?? 0.0,
+                  deviceToken: state.uri.queryParameters['deviceToken'] ??
+                      store?.deviceToken ??
+                      '',
+                  isPreview: state.uri.queryParameters['isPreview'] == 'true',
+                );
+              },
             );
           },
         );
@@ -814,17 +830,35 @@ final GoRouter _router = GoRouter(
       name: 'store',
       builder: (context, state) {
         final groupId = state.pathParameters['groupId'] ?? '';
+        final extra = state.extra is Map
+            ? state.extra as Map
+            : const <String, dynamic>{};
+        List<Map<dynamic, dynamic>> readInvoiceItems(String key) {
+          final value = extra[key];
+          if (value is! List) return <Map<dynamic, dynamic>>[];
+          return value
+              .whereType<Map>()
+              .map((item) => Map<dynamic, dynamic>.from(item))
+              .toList();
+        }
+
         return StoreScreen(
           groupId: groupId,
           isFromInvoice: state.uri.queryParameters['isFromInvoice'] == 'true',
           deletedItems: state.uri.queryParameters['deletedItems'] == 'true',
           invoiceType: state.uri.queryParameters['invoiceType'] ?? '',
           customerId: state.uri.queryParameters['customerId'] ?? '',
-          isEditMode: state.uri.queryParameters['isEditeMode'] == 'true',
-          itemsPurchase: state.uri.queryParameters['itemsPurchase'] == 'true'
-              ? []
-              : [],
-          itemsSale: state.uri.queryParameters['itemsSale'] == 'true' ? [] : [],
+          isEditMode: state.uri.queryParameters['isEditMode'] == 'true' ||
+              state.uri.queryParameters['isEditeMode'] == 'true',
+          customerName: state.uri.queryParameters['name'] ?? '',
+          customerPhone: state.uri.queryParameters['phone'] ?? '',
+          customerAddress: state.uri.queryParameters['address'] ?? '',
+          isFromConstCustomers:
+              state.uri.queryParameters['isFromConstCustomers'] == 'true',
+          isFromWorkSpace:
+              state.uri.queryParameters['isFromWorkSpace'] == 'true',
+          itemsPurchase: readInvoiceItems('itemsPurchase'),
+          itemsSale: readInvoiceItems('itemsSale'),
           country: state.uri.queryParameters['country'] ?? '',
         );
       },
@@ -880,50 +914,88 @@ final GoRouter _router = GoRouter(
     GoRoute(
       path: '/invoice',
       name: 'invoice',
-      builder: (context, state) => InvoicePage(
-        groupId: state.uri.queryParameters['groupId'] ?? '',
-        itemsSale: [],
-        itemsPurchase: [],
-        name: state.uri.queryParameters['name'] ?? '',
-        phone: state.uri.queryParameters['phone'] ?? '',
-        address: state.uri.queryParameters['address'] ?? '',
-        customerId: state.uri.queryParameters['customerId'] ?? '',
-        isFromConstCustomers:
-            state.uri.queryParameters['isFromConstCustomers'] == 'true',
-        isFromWorkSpace: state.uri.queryParameters['isFromWorkSpace'] == 'true',
-        type: state.uri.queryParameters['type'] ?? '',
-        isFormStore: state.uri.queryParameters['isFormStore'] == 'true',
-        isEditMode: state.uri.queryParameters['isEditMode'] == 'true',
-      ),
+      builder: (context, state) {
+        final extra = state.extra is Map ? state.extra as Map : const {};
+        return InvoicePage(
+          groupId: _routeValue(extra, 'groupId',
+              state.uri.queryParameters['groupId'] ?? ''),
+          itemsSale: _routeMaps(extra['itemsSale']),
+          itemsPurchase: _routeMaps(extra['itemsPurchase']),
+          name: _routeValue(extra, 'name',
+              state.uri.queryParameters['name'] ?? ''),
+          phone: _routeValue(extra, 'phone',
+              state.uri.queryParameters['phone'] ?? ''),
+          address: _routeValue(extra, 'address',
+              state.uri.queryParameters['address'] ?? ''),
+          customerId: _routeValue(extra, 'customerId',
+              state.uri.queryParameters['customerId'] ?? ''),
+          isFromConstCustomers:
+              (extra['isFromConstCustomers']?.toString() ??
+                      state.uri.queryParameters['isFromConstCustomers']) ==
+                  'true',
+          isFromWorkSpace:
+              (extra['isFromWorkSpace']?.toString() ??
+                      state.uri.queryParameters['isFromWorkSpace']) ==
+                  'true',
+          type: _routeValue(extra, 'type',
+              state.uri.queryParameters['type'] ?? ''),
+          isFormStore:
+              (extra['isFormStore']?.toString() ??
+                      state.uri.queryParameters['isFormStore']) ==
+                  'true',
+          isEditMode:
+              (extra['isEditMode']?.toString() ??
+                      state.uri.queryParameters['isEditMode']) ==
+                  'true',
+        );
+      },
     ),
     GoRoute(
       path: '/customers-suppliers/:groupId',
       name: 'customersSuppliers',
       builder: (context, state) {
         final groupId = state.pathParameters['groupId'] ?? '';
+        final extra = state.extra is Map ? state.extra as Map : const {};
         return CustomersSuppliers(
           groupId: groupId,
-          isFromInvoice: state.uri.queryParameters['isFromInvoice'] == 'true',
-          itemsSale: [],
-          itemsPruchase: [],
-          invoiceType: state.uri.queryParameters['invoiceType'] ?? '',
-          isEditMode: state.uri.queryParameters['isEditMode'] == 'true',
+          isFromInvoice:
+              (extra['isFromInvoice']?.toString() ??
+                      state.uri.queryParameters['isFromInvoice']) ==
+                  'true',
+          itemsSale: _routeMaps(extra['itemsSale']),
+          itemsPruchase: _routeMaps(extra['itemsPruchase'] ?? extra['itemsPurchase']),
+          invoiceType: _routeValue(extra, 'invoiceType',
+              state.uri.queryParameters['invoiceType'] ?? ''),
+          isEditMode:
+              (extra['isEditMode']?.toString() ??
+                      state.uri.queryParameters['isEditMode']) ==
+                  'true',
         );
       },
     ),
     GoRoute(
       path: '/invoice-settings',
       name: 'invoiceSettings',
-      builder: (context, state) => InvoiceSettingsPage(
-        groupId: state.uri.queryParameters['groupId'] ?? '',
-        items: [],
-        isFromConstCustomers:
-            state.uri.queryParameters['isFromConstCustomers'] == 'true',
-        customerId: state.uri.queryParameters['customerId'] ?? '',
-        name: state.uri.queryParameters['name'] ?? '',
-        phone: state.uri.queryParameters['phone'] ?? '',
-        address: state.uri.queryParameters['address'] ?? '',
-      ),
+      builder: (context, state) {
+        final extra = state.extra is Map ? state.extra as Map : const {};
+        return InvoiceSettingsPage(
+          groupId: _routeValue(extra, 'groupId',
+              state.uri.queryParameters['groupId'] ?? ''),
+          items: _routeMaps(extra['items']),
+          isFromConstCustomers:
+              (extra['isFromConstCustomers']?.toString() ??
+                      state.uri.queryParameters['isFromConstCustomers']) ==
+                  'true',
+          customerId: _routeValue(extra, 'customerId',
+              state.uri.queryParameters['customerId'] ?? ''),
+          name: _routeValue(extra, 'name',
+              state.uri.queryParameters['name'] ?? ''),
+          phone: _routeValue(extra, 'phone',
+              state.uri.queryParameters['phone'] ?? ''),
+          address: _routeValue(extra, 'address',
+              state.uri.queryParameters['address'] ?? ''),
+        );
+      },
     ),
   ],
   errorBuilder: (context, state) => Scaffold(

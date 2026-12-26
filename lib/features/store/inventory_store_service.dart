@@ -9,6 +9,29 @@ class InventoryStoreService {
     return _firestore.collection('inventory').doc(groupId).collection('items');
   }
 
+  /// نسخة العملاء العامة (بدون التكلفة) — يكتبها السيرفر فقط.
+  CollectionReference<Map<String, dynamic>> _publicCollection(String groupId) {
+    return _firestore
+        .collection('store_products')
+        .doc(groupId)
+        .collection('items');
+  }
+
+  /// صنف واحد كما يراه العميل.
+  Future<InventoryItemModel?> getPublicItemById(
+    String groupId,
+    String itemId,
+  ) async {
+    try {
+      final doc = await _publicCollection(groupId).doc(itemId).get();
+      if (!doc.exists || doc.data() == null) return null;
+      return InventoryItemModel.fromFirestore(doc);
+    } catch (e) {
+      AppLog.d('Error getting store item: $e');
+      return null;
+    }
+  }
+
   /// الاستعلام الأساسي المستخدم مع FirestorePagination.
   ///
   /// الترتيب حسب isInStore يجعل المنتجات الموجودة في المتجر تظهر أولًا،
@@ -36,7 +59,7 @@ class InventoryStoreService {
     String groupId, {
     String? searchQuery,
   }) {
-    Query<Map<String, dynamic>> query = _itemsCollection(
+    Query<Map<String, dynamic>> query = _publicCollection(
       groupId,
     ).where('isInStore', isEqualTo: true).where('quantity', isGreaterThan: 0.0);
 
