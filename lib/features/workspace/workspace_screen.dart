@@ -83,8 +83,8 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
           .collection('members')
           .doc(user.uid)
           .set({
-        'fcmTokens': FieldValue.arrayUnion([token]),
-      }, SetOptions(merge: true));
+            'fcmTokens': FieldValue.arrayUnion([token]),
+          }, SetOptions(merge: true));
     } catch (e) {
       // مستند العضوية غير موجود بعد (طلب انضمام معلق مثلاً) — يُهمل
       debugPrint('fcmTokens update skipped: $e');
@@ -103,6 +103,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
     'إنهاء المهام': false,
     'طلبات الانضمام': false,
     'الحضور والانصراف': false,
+    'الحسابات': false,
     // [إصلاح خطة 9 — فصل الصلاحيات المحاسبية]
     'التقارير المالية': false, // مشاهدة التقارير فقط
     'إدخال القيود المحاسبية': false, // قيود وسندات وشيكات ومتكررة
@@ -886,7 +887,7 @@ class _WorkspaceHomeScreenState extends State<WorkspaceHomeScreen>
                 ],
               ),
               SizedBox(height: 10),
-              if (permissions['الفواتير والمشتريات'] == true)
+              if (permissions['الحسابات'] == true)
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(

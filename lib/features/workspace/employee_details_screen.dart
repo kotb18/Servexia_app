@@ -49,6 +49,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
     'إنهاء المهام': false,
     'طلبات الانضمام': false,
     'الحضور والانصراف': false,
+    'الحسابات': false,
   };
 
   @override
@@ -152,19 +153,19 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         barrierDismissible: false,
         builder: (context) {
           return AlertDialog(
-            title:  Text(tr('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط')),
-            content:  Text(
+            title: Text(tr('بصمة الوجه متاحة عبر تطبيق الاندرويد فقط')),
+            content: Text(
               tr('لتسجيل الحضور الرجاء تحميل التطبيق (للاندرويد).'),
             ),
             actions: [
               TextButton(
-                child:  Text(tr('الغاء')),
+                child: Text(tr('الغاء')),
                 onPressed: () async {
                   Navigator.pop(context);
                 },
               ),
               ElevatedButton(
-                child:  Text(tr('تحميل')),
+                child: Text(tr('تحميل')),
                 onPressed: () async {
                   Navigator.pop(context);
                   openGooglePlay();
@@ -182,17 +183,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           barrierDismissible: false,
           builder: (context) {
             return AlertDialog(
-              title:  Text(tr('بصمة الوجه ليست مسجله.')),
-              content:  Text(tr('سجل بصمة الوجه الاْن.')),
+              title: Text(tr('بصمة الوجه ليست مسجله.')),
+              content: Text(tr('سجل بصمة الوجه الاْن.')),
               actions: [
                 TextButton(
-                  child:  Text(tr('الغاء')),
+                  child: Text(tr('الغاء')),
                   onPressed: () async {
                     Navigator.pop(context);
                   },
                 ),
                 ElevatedButton(
-                  child:  Text(tr('تسجيل')),
+                  child: Text(tr('تسجيل')),
                   onPressed: () async {
                     Navigator.pop(context);
                     FocusManager.instance.primaryFocus?.unfocus();
@@ -278,17 +279,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           barrierDismissible: false,
           builder: (context) {
             return AlertDialog(
-              title:  Text(tr('تعديل صورة الوجه والبصمة')),
-              content:  Text(tr('تعديل بصمة الوجه الاَن.')),
+              title: Text(tr('تعديل صورة الوجه والبصمة')),
+              content: Text(tr('تعديل بصمة الوجه الاَن.')),
               actions: [
                 TextButton(
-                  child:  Text(tr('الغاء')),
+                  child: Text(tr('الغاء')),
                   onPressed: () async {
                     Navigator.pop(context);
                   },
                 ),
                 ElevatedButton(
-                  child:  Text(tr('تعديل')),
+                  child: Text(tr('تعديل')),
                   onPressed: () async {
                     Navigator.pop(context);
 
@@ -495,7 +496,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-           SnackBar(
+          SnackBar(
             content: Text(tr('تم حفظ الصلاحيات بنجاح ✅')),
             backgroundColor: Colors.green,
             behavior: SnackBarBehavior.floating,
@@ -537,7 +538,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         appBar: AppBar(
           elevation: 0,
           backgroundColor: const Color(0xFF1E3A5F),
-          title:  Text(
+          title: Text(
             tr('بيانات الموظف'),
             style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
           ),
@@ -829,7 +830,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
             onPressed: () {
               // Copy to clipboard logic
               ScaffoldMessenger.of(context).showSnackBar(
-                 SnackBar(
+                SnackBar(
                   content: Text(tr('تم النسخ ✅')),
                   duration: Duration(seconds: 1),
                 ),
@@ -921,6 +922,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         break;
       case 'إضافة مهمة':
         icon = Icons.build_outlined;
+        break;
       case 'إنهاء المهام':
         icon = Icons.done;
         break;
@@ -929,6 +931,9 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         break;
       case 'الحضور والانصراف':
         icon = Icons.face;
+        break;
+      case 'الحسابات':
+        icon = Icons.account_balance_wallet_outlined;
         break;
       default:
         icon = Icons.check_circle_outline;
