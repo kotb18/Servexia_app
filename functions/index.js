@@ -68,10 +68,10 @@
  *   تُستخدم القيمة الافتراضية أدناه (com.masry.maintenance).
  *
  * [M9] إعداد RTDN مرة واحدة من Google Play Console:
- *   1) أنشئ موضوع Pub/Sub:  gcloud pubsub topics create google-play-rtdn
+ *   1) أنشئ موضوع Pub/Sub:  gcloud pubsub topics create play-rtdn
  *   2) في Play Console → Monetization Setup → Real-time developer
  *      notifications → اربط الموضوع أعلاه.
- *   3) انشر هذا المشترك بنفس اسم الموضوع (topic: "google-play-rtdn").
+ *   3) انشر هذا المشترك بنفس اسم الموضوع (topic: "play-rtdn").
  *
  * النشر:
  *   firebase deploy --only functions
@@ -3195,18 +3195,27 @@ exports.enforceMemberLimit = onDocumentWritten(
 // ============================================================
 // 19) googlePlayRtdn — [M9] مشترك إشعارات Google Play الفورية
 //     (تجديد/إلغاء/انتهاء/استرداد) — التجديد لم يعد ينتظر فتح
-//     التطبيق. الموضوع: google-play-rtdn (انظر تعليمات الإعداد أعلى).
+//     التطبيق. الموضوع: play-rtdn (انظر تعليمات الإعداد أعلى).
 // ============================================================
 exports.googlePlayRtdn = onMessagePublished(
     {
-      topic: "google-play-rtdn",
+      topic: "play-rtdn",
       secrets: [PLAY_SERVICE_ACCOUNT_JSON],
     },
     async (event) => {
       const message = event.data && event.data.message ? event.data.message : {};
-      const attributes = message.attributes || {};
-      const purchaseToken = String(attributes.purchaseToken || "");
-      const eventType = String(attributes.eventType || "UNKNOWN");
+      // Google Play يرسل الإشعار JSON مشفراً base64 داخل message.data
+      let payload = {};
+      try {
+        payload = JSON.parse(
+            Buffer.from(String(message.data || ""), "base64").toString("utf8"));
+      } catch (_) {
+        payload = {};
+      }
+      const notice = (payload && (payload.subscriptionNotification ||
+        payload.voidedPurchaseNotification)) || {};
+      const purchaseToken = String(notice.purchaseToken || "");
+      const eventType = String(notice.notificationType || "UNKNOWN");
       if (!purchaseToken) {
         logger.warn("RTDN بلا purchaseToken — يُتجاهل", {eventType});
         return;
