@@ -55,10 +55,15 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
       _error = null;
     });
     try {
+      // [تحسين تكلفة Firestore] فلترة النوع على السيرفر (whereIn:
+      // بيع/شراء) بدل تحميل كل الفواتير ثم تجاهل غير بيع/شراء محلياً
+      // — نفس النتائج تماماً لأن الحلقة كانت تتجاهل الأنواع الأخرى
+      // أصلاً، مع قراءات أقل بكثير.
       final snap = await FirebaseFirestore.instance
           .collection('invoices')
           .doc(widget.groupId)
           .collection('items')
+          .where('type', whereIn: const ['بيع', 'شراء'])
           .get();
 
       final customers = <_InvoiceWithDues>[];

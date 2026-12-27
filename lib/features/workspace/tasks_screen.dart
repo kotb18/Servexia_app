@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:maintenance/features/accounts/accounting_service.dart';
@@ -59,25 +60,25 @@ class _TasksScreenState extends State<TasksScreen> {
         elevation: 0,
         surfaceTintColor: Colors.white,
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: tasksRef.snapshots(),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (!snap.hasData || snap.data!.docs.isEmpty) {
-            return Center(child: Text(tr('لا توجد مهام')));
-          }
-
-          final docs = snap.data!.docs;
-
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final task = docs[index];
-              final List assets = task['assets'] ?? [];
+      // [تحسين تكلفة Firestore] قائمة المهام على صفحات (15 مهمة) مع
+      // تحديث حي وتمرير لا نهائي — بدلاً من استريم يقرأ كل المهام
+      // دفعة واحدة عند فتح الشاشة.
+      body: FirestorePagination(
+        key: const ValueKey('tasks-pagination'),
+        query: tasksRef,
+        limit: 15,
+        viewType: ViewType.list,
+        isLive: true,
+        padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+        initialLoader: const Center(child: CircularProgressIndicator()),
+        bottomLoader: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        onEmpty: Center(child: Text(tr('لا توجد مهام'))),
+        itemBuilder: (context, docs, index) {
+          final task = docs[index];
+          final List assets = task['assets'] ?? [];
 
               final List<String> assignedTo = (task['assignedTo'] as List)
                   .map<String>((m) => m['name'].toString())
@@ -554,8 +555,6 @@ class _TasksScreenState extends State<TasksScreen> {
                   ),
                 ),
               );
-            },
-          );
         },
       ),
     );
@@ -861,7 +860,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   /// ================== CONFIRM TASK (معدّل: تخزين بيانات الأصل جوه الصيانة) ==================
   Future<void> _confirmTask(
-    QueryDocumentSnapshot task,
+    DocumentSnapshot<Object?> task,
     List assetIds,
     String text,
   ) async {

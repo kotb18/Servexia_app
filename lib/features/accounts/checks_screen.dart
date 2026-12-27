@@ -1,4 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 
 import 'package:maintenance/features/accounts/payment_models.dart';
@@ -20,49 +22,33 @@ class ChecksScreen extends StatefulWidget {
 }
 
 class _ChecksScreenState extends State<ChecksScreen> {
-  bool _loading = true;
-  String? _error;
-  List<CheckModel> _checks = [];
   String _filterStatus = '';
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  /// عدّاد لإعادة بناء قائمة الترقيم عند طلب التحديث اليدوي من الزر.
+  int _refreshTick = 0;
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final checks = await PaymentService.listChecks(
-        widget.groupId,
-        status: _filterStatus.isEmpty ? null : _filterStatus,
-      );
-      if (!mounted) return;
-      setState(() {
-        _checks = checks;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+  /// [تحسين تكلفة Firestore] استعلام الشيكات للعرض بالترقيم:
+  /// 20 شيكاً لكل دفعة (تمرير تلقائي) + فلتر الحالة نُزّل إلى
+  /// السيرفر بدل تحميل كل الشيكات ثم فلترتها محلياً.
+  Query<Map<String, dynamic>> get _checksQuery {
+    Query<Map<String, dynamic>> query =
+        PaymentService.checksRef(widget.groupId)
+            .orderBy('dueDate', descending: true);
+    if (_filterStatus.isNotEmpty) {
+      query = query.where('status', isEqualTo: _filterStatus);
     }
+    return query;
   }
 
   Future<void> _openNewCheck() async {
-    final created = await showModalBottomSheet<bool>(
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _NewCheckSheet(groupId: widget.groupId),
     );
-    if (created == true) await _load();
+    // [تحسين تكلفة Firestore] لا حاجة لإعادة تحميل يدوية — التحديث
+    // يصل تلقائياً عبر بث القائمة المترقمة.
   }
 
   Future<void> _changeStatus(CheckModel check, String newStatus) async {
@@ -79,7 +65,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         context,
         '${tr('تم تحديث حالة الشيك إلى')}: ${CheckStatus.label(newStatus)}',
       );
-      await _load();
+      // [تحسين تكلفة Firestore] التحديث يصل تلقائياً عبر بث القائمة المترقمة.
     } catch (e) {
       if (!mounted) return;
       showAppSnackBar(context, '${tr('تعذر تحديث الحالة:')} $e', error: true);
@@ -177,7 +163,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
     try {
       await PaymentService.deleteCheck(widget.groupId, check.id);
       showAppSnackBar(context, tr('تم حذف الشيك وعكس قيده.'));
-      await _load();
+      // [تحسين تكلفة Firestore] التحديث يصل تلقائياً عبر بث القائمة المترقمة.
     } catch (e) {
       if (!mounted) return;
       showAppSnackBar(context, '${tr('تعذر الحذف:')} $e', error: true);
@@ -194,7 +180,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            onPressed: _load,
+            onPressed: () => setState(() => _refreshTick++),
             icon: const Icon(Icons.refresh_rounded),
             tooltip: tr('تحديث'),
           ),
@@ -207,29 +193,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         backgroundColor: const Color(0xFF7C3AED),
         foregroundColor: Colors.white,
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    size: 60,
-                    color: Color(0xFFDC2626),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(_error!, textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _load,
-                    child: Text(tr('إعادة المحاولة')),
-                  ),
-                ],
-              ),
-            )
-          : _buildBody(),
+      body: _buildBody(),
     );
   }
 
@@ -254,36 +218,46 @@ class _ChecksScreenState extends State<ChecksScreen> {
                   selected: _filterStatus == entry.key,
                   onSelected: (_) {
                     setState(() => _filterStatus = entry.key);
-                    _load();
                   },
                 ),
             ],
           ),
         ),
+        // [تحسين تكلفة Firestore] قائمة الشيكات مترقمة (FirestorePagination):
+        // 20 شيكاً لكل دفعة مع تمرير تلقائي، بدل ListView بكل الشيكات.
         Expanded(
-          child: _checks.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.receipt_rounded,
-                        size: 70,
-                        color: Colors.grey[300],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        tr('لا توجد شيكات بعد'),
-                        style: TextStyle(color: Colors.grey[500]),
-                      ),
-                    ],
+          child: FirestorePagination(
+            key: ValueKey('$_filterStatus-$_refreshTick'),
+            query: _checksQuery,
+            limit: 20,
+            viewType: ViewType.list,
+            isLive: true,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+            initialLoader: const Center(child: CircularProgressIndicator()),
+            bottomLoader: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            onEmpty: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.receipt_rounded,
+                    size: 70,
+                    color: Colors.grey[300],
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-                  itemCount: _checks.length,
-                  itemBuilder: (_, i) => _buildCard(_checks[i]),
-                ),
+                  const SizedBox(height: 12),
+                  Text(
+                    tr('لا توجد شيكات بعد'),
+                    style: TextStyle(color: Colors.grey[500]),
+                  ),
+                ],
+              ),
+            ),
+            itemBuilder: (context, docs, index) =>
+                _buildCard(CheckModel.fromFirestore(docs[index])),
+          ),
         ),
       ],
     );

@@ -899,7 +899,7 @@ $imageList
           Expanded(
             child: FirestorePagination(
               key: ValueKey('inventory-pagination-$_searchQuery'),
-              limit: 6,
+              limit: 15,
               isLive: true,
               viewType: ViewType.list,
               padding: const EdgeInsets.all(16),

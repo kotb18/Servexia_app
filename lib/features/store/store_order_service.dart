@@ -96,6 +96,20 @@ class StoreOrderService {
     return query;
   }
 
+  // جلب طلبات العميل — استعلام الصفحات المستخدم مع FirestorePagination
+  // [تحسين تكلفة Firestore] بدلاً من استريم يقرأ كل طلبات العميل
+  // دفعة واحدة، تُعرض على صفحات مع تمرير لا نهائي وتحديث حي.
+  Query<Map<String, dynamic>> getCustomerOrdersQuery(
+    String groupId,
+    String customerId,
+  ) {
+    return _orders
+        .doc(groupId)
+        .collection('items')
+        .where('customerId', isEqualTo: customerId)
+        .orderBy('createdAt', descending: true);
+  }
+
   // جلب طلبات العميل
   Stream<List<StoreOrderModel>> getCustomerOrders(
     String groupId,

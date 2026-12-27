@@ -20,7 +20,7 @@ class StoreOrdersScreen extends StatelessWidget {
       appBar: AppBar(title:  Text(tr('طلبات المتجر'))),
       body: FirestorePagination(
         query: orderService.getStoreOrdersQuery(storeId),
-        limit: 2,
+        limit: 15,
         viewType: ViewType.list,
         isLive: true,
         padding: const EdgeInsets.symmetric(vertical: 8),

@@ -1,3 +1,4 @@
+import 'package:maintenance/core/services/live_collection_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_pagination/firebase_pagination.dart';
@@ -50,9 +51,17 @@ class _MyInvoicesPageState extends State<MyInvoicesPage> {
   // الفلاتر
   String _selectedType = 'الكل';
   String _searchQuery = '';
-  List<Invoice>? _searchableInvoices;
-  bool _isLoadingSearch = false;
-  String? _searchError;
+
+  /// البحث المحلي يغطي كل فواتير المجموعة (كاش حي مشترك).
+  LiveCollectionCache<Invoice> get _searchCache => LiveCollectionCache.of(
+    'invoices/${widget.groupId}',
+    FirebaseFirestore.instance
+        .collection('invoices')
+        .doc(widget.groupId)
+        .collection('items'),
+    Invoice.fromFirestore,
+  );
+
   DateTime? _startDate;
   DateTime? _endDate;
   String _selectedPaymentMethod = 'الكل';
@@ -834,7 +843,7 @@ class _MyInvoicesPageState extends State<MyInvoicesPage> {
                 : FirestorePagination(
                     key: ValueKey(_filterKey),
                     query: _invoicesQuery,
-                    limit: 5,
+                    limit: 15,
                     viewType: ViewType.list,
                     isLive: true,
                     padding: const EdgeInsets.all(16),
@@ -885,55 +894,38 @@ class _MyInvoicesPageState extends State<MyInvoicesPage> {
   }
 
   void _handleSearchChanged(String value) {
-    setState(() {
-      _searchQuery = value;
-      _searchError = null;
-      if (value.trim().isEmpty) {
-        _searchableInvoices = null;
-        _isLoadingSearch = false;
-      }
-    });
-    if (value.trim().isNotEmpty) _loadSearchInvoices();
-  }
-
-  Future<void> _loadSearchInvoices() async {
-    if (_isLoadingSearch || _searchableInvoices != null) return;
-    setState(() => _isLoadingSearch = true);
-    try {
-      final invoices = await _invoiceService.getInvoicesForLocalSearch(
-        widget.groupId,
-      );
-      if (!mounted) return;
-      setState(() => _searchableInvoices = invoices);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _searchError = 'تعذر تحميل الفواتير للبحث: $error');
-    } finally {
-      if (mounted) setState(() => _isLoadingSearch = false);
-    }
+    setState(() => _searchQuery = value);
   }
 
   Widget _buildSearchResults() {
-    if (_isLoadingSearch && _searchableInvoices == null) {
+    final cache = _searchCache;
+    return ListenableBuilder(
+      listenable: cache,
+      builder: (context, _) => _buildSearchList(cache),
+    );
+  }
+
+  Widget _buildSearchList(LiveCollectionCache<Invoice> cache) {
+    if (!cache.isReady && cache.error == null) {
       return const Center(
         child: CircularProgressIndicator(color: Color(0xFF1E3A8A)),
       );
     }
 
-    if (_searchError != null && _searchableInvoices == null) {
+    if (cache.error != null && !cache.isReady) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_searchError!, textAlign: TextAlign.center),
+              Text(
+                'تعذر تحميل الفواتير للبحث: ${cache.error}',
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: () {
-                  setState(() => _searchError = null);
-                  _loadSearchInvoices();
-                },
+                onPressed: cache.retry,
                 icon: const Icon(Icons.refresh),
                 label: Text(tr('إعادة المحاولة')),
               ),
@@ -945,7 +937,7 @@ class _MyInvoicesPageState extends State<MyInvoicesPage> {
 
     final query = _searchQuery.trim().toLowerCase();
     final isNumericSuffix = RegExp(r'^\d+$').hasMatch(query);
-    final results = (_searchableInvoices ?? const <Invoice>[]).where((invoice) {
+    final results = cache.items.where((invoice) {
       final number = invoice.invoiceNumber.trim().toLowerCase();
       final customer = invoice.customerName.trim().toLowerCase();
       if (isNumericSuffix) {
@@ -955,32 +947,33 @@ class _MyInvoicesPageState extends State<MyInvoicesPage> {
       return number.contains(query) || customer.contains(query);
     }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    if (results.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.search_off, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 12),
-            Text(
-              trParams('لا توجد نتائج لـ "{p1}"', {'p1': _searchQuery}),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 16,
-                color: Colors.grey[600],
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: results.length,
-      itemBuilder: (context, index) => _buildInvoiceCard(results[index]),
-    );
+    return results.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.search_off,
+                          size: 64, color: Colors.grey[400]),
+                      const SizedBox(height: 12),
+                      Text(
+                        trParams('لا توجد نتائج لـ "{p1}"',
+                            {'p1': _searchQuery}),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: Colors.grey[600],
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: results.length,
+                  itemBuilder: (context, index) =>
+                      _buildInvoiceCard(results[index]),
+                );
   }
 
   Widget _buildInvoiceCard(Invoice invoice) {

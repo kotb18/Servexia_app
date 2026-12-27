@@ -1,6 +1,6 @@
-import 'dart:async';
-
+import 'package:maintenance/core/services/live_collection_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -55,12 +55,17 @@ class CustomersSuppliers extends StatefulWidget {
 
 class _CustomersSuppliersState extends State<CustomersSuppliers> {
   final _searchController = TextEditingController();
-  List<PartyModel> list = [];
   String searchText = '';
   PartyType? filterType;
   /// هل يمكن نسخ بيانات هذا الفرع إلى فروع أخرى؟ (مالك الفرع فقط)
   bool _canCopyToBranch = false;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
+
+  /// البحث المحلي يغطي كل جهات التعامل (كاش حي، بنفس الترتيب الأصلي).
+  LiveCollectionCache<PartyModel> get _searchCache => LiveCollectionCache.of(
+    'persons/${widget.groupId}',
+    _persons.orderBy('name').orderBy('createdAt', descending: true),
+    _toPartyModel,
+  );
 
   CollectionReference<Map<String, dynamic>> get _persons => FirebaseFirestore
       .instance
@@ -71,7 +76,6 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
   @override
   void initState() {
     super.initState();
-    _listenToData();
     // هل المستخدم الحالي مالك هذا الفرع؟ (لتمكين النسخ إلى فروعه الأخرى)
     BranchCopyService()
         .isBranchOwner(widget.groupId)
@@ -80,40 +84,43 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
         });
   }
 
-  void _listenToData() {
-    _subscription = _persons
-        .orderBy('name')
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .listen((snapshot) {
-          final data = snapshot.docs.map((doc) {
-            final d = doc.data();
-            return PartyModel(
-              id: doc.id,
-              name: (d['name'] ?? '').toString(),
-              phone: (d['phone'] ?? '').toString(),
-              address: (d['address'] ?? '').toString(),
-              type: d['type'] == 'customer'
-                  ? PartyType.customer
-                  : PartyType.supplier,
-              notes: (d['notes'] ?? '').toString(),
-            );
-          }).toList();
+  /// استعلام القائمة المترقمة (مع فلتر النوع في السيرفر عند تفعيله).
+  Query<Map<String, dynamic>> get _personsQuery {
+    var query =
+        _persons.orderBy('name').orderBy('createdAt', descending: true);
+    if (filterType != null) {
+      query = query.where(
+        'type',
+        isEqualTo: filterType == PartyType.customer ? 'customer' : 'supplier',
+      );
+    }
+    return query;
+  }
 
-          if (mounted) setState(() => list = data);
-        });
+  PartyModel _toPartyModel(DocumentSnapshot<Object?> doc) {
+    final d = doc.data() as Map<String, dynamic>? ?? const <String, dynamic>{};
+    return PartyModel(
+      id: doc.id,
+      name: (d['name'] ?? '').toString(),
+      phone: (d['phone'] ?? '').toString(),
+      address: (d['address'] ?? '').toString(),
+      type: d['type'] == 'customer' ? PartyType.customer : PartyType.supplier,
+      notes: (d['notes'] ?? '').toString(),
+    );
   }
 
   @override
   void dispose() {
-    _subscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  List<PartyModel> get filteredList {
+  /// نتائج البحث المحلي — نفس منطق الفلترة القديم تماماً
+  /// (يحتوي على الاسم/الهاتف/العنوان + فلتر النوع).
+  List<PartyModel> get _filteredSearchResults {
     final search = searchText.trim().toLowerCase();
-    return list.where((party) {
+    final parties = _searchCache.items;
+    return parties.where((party) {
       final matchesSearch =
           party.name.toLowerCase().contains(search) ||
           party.phone.toLowerCase().contains(search) ||
@@ -328,7 +335,9 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
     return ChoiceChip(
       label: Text(text),
       selected: selected,
-      onSelected: (_) => setState(() => filterType = type),
+      onSelected: (_) {
+        setState(() => filterType = type);
+      },
       selectedColor: const Color(0xffdbeafe),
       labelStyle: TextStyle(
         color: selected ? const Color(0xff1d4ed8) : Colors.grey.shade700,
@@ -682,7 +691,9 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
               const SizedBox(height: 14),
               TextField(
                 controller: _searchController,
-                onChanged: (value) => setState(() => searchText = value),
+                onChanged: (value) {
+                  setState(() => searchText = value);
+                },
                 decoration:
                     _fieldDecoration(
                       tr('ابحث بالاسم أو الهاتف أو العنوان'),
@@ -713,37 +724,100 @@ class _CustomersSuppliersState extends State<CustomersSuppliers> {
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: filteredList.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.people_outline,
-                              size: 64,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              tr('لا توجد بيانات مطابقة'),
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ],
+                // [تحسين تكلفة Firestore] وضع البحث: نتائج محلية على كل
+                // الجهات من الكاش. الوضع العادي:
+                // قائمة على صفحات (15) بدلاً من استريم المجموعة كاملة.
+                child: searchText.trim().isNotEmpty
+                    ? _buildSearchResultsView()
+                    : FirestorePagination(
+                        key: ValueKey('persons-$filterType'),
+                        query: _personsQuery,
+                        limit: 15,
+                        viewType: ViewType.list,
+                        isLive: true,
+                        initialLoader: const Center(
+                          child: CircularProgressIndicator(),
                         ),
-                      )
-                    : ListView.builder(
-                        itemCount: filteredList.length,
-                        itemBuilder: (_, index) =>
-                            _buildCard(filteredList[index]),
+                        bottomLoader: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                        ),
+                        onEmpty: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.people_outline,
+                                size: 64,
+                                color: Colors.grey.shade400,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                tr('لا توجد بيانات مطابقة'),
+                                style: TextStyle(
+                                  color: Colors.grey.shade600,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        itemBuilder: (context, docs, index) =>
+                            _buildCard(_toPartyModel(docs[index])),
                       ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// نتائج البحث في كل جهات التعامل.
+  Widget _buildSearchResultsView() {
+    final cache = _searchCache;
+    return ListenableBuilder(
+      listenable: cache,
+      builder: (context, _) {
+        if (!cache.isReady && cache.error == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (cache.error != null && !cache.isReady) {
+          return Center(
+            child: OutlinedButton.icon(
+              onPressed: cache.retry,
+              icon: const Icon(Icons.refresh),
+              label: Text(tr('إعادة المحاولة')),
+            ),
+          );
+        }
+        final results = _filteredSearchResults;
+        if (results.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.people_outline,
+                  size: 64,
+                  color: Colors.grey.shade400,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  tr('لا توجد بيانات مطابقة'),
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+                ),
+              ],
+            ),
+          );
+        }
+        return ListView.builder(
+          itemCount: results.length,
+          itemBuilder: (_, index) => _buildCard(results[index]),
+        );
+      },
     );
   }
 }

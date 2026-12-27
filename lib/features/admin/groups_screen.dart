@@ -21,6 +21,14 @@ class _GroupsMintorState extends State<GroupsMintor> {
   late final Future<bool> _isPlatformAdmin =
       PlatformAdminGuard.isCurrentUserPlatformAdmin();
 
+  // [تحسين تكلفة Firestore] شارة عدد المجموعات بـ count() التجميعي —
+  // قراءة إحصاء واحدة بدل بث كل مجموعات المشروع لعدّ docs.length.
+  late final Future<int> _groupsCountFuture = FirebaseFirestore.instance
+      .collection('groups')
+      .count()
+      .get()
+      .then((s) => s.count ?? 0);
+
   @override
   Widget build(BuildContext context) {
     return PlatformAdminGuard.wrap(
@@ -38,13 +46,11 @@ class _GroupsMintorState extends State<GroupsMintor> {
           foregroundColor: Colors.white,
           elevation: 0,
           actions: [
-            // أيقونة لعرض العدد الإجمالي في الهيدر
-            StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('groups')
-                  .snapshots(),
+            // أيقونة لعرض العدد الإجمالي في الهيدر (عدّ تجميعي — بقراءة مستندات)
+            FutureBuilder<int>(
+              future: _groupsCountFuture,
               builder: (context, snapshot) {
-                int count = snapshot.hasData ? snapshot.data!.docs.length : 0;
+                int count = snapshot.data ?? 0;
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -72,7 +78,13 @@ class _GroupsMintorState extends State<GroupsMintor> {
           ],
         ),
         body: StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance.collection('groups').snapshots(),
+          // [تحسين تكلفة Firestore] حد أقصى وقائي 500 مجموعة للعرض
+          // بدل بث كامل بلا نهاية — مجموعة المشروع الكاملة أقل من ذلك
+          // طويلاً، والعدد الدقيق يظهر في شارة الهيدر.
+          stream: FirebaseFirestore.instance
+              .collection('groups')
+              .limit(500)
+              .snapshots(),
           builder: (context, snapshot) {
             // [إصلاح الشاشة الفارغة] أي خطأ في الاستعلام (permission-denied
             // من القواعد مثلاً) كان يصل هنا بـ hasData=false فيُعرض كأنه

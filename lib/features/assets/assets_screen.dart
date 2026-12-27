@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:maintenance/features/accounts/accounting_service.dart';
 import 'package:maintenance/features/branch_copy/copy_to_branch_sheet.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
+import 'package:maintenance/core/services/assets_meta_cache.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -42,6 +43,15 @@ class _AssetsScreenState extends State<AssetsScreen>
   /// ⬇️ الشهر المحدد للفلتر — null يعني عرض كل الأعمال
   DateTime? selectedMonth;
   Future<List<Map<String, dynamic>>>? _scopedWorksFuture;
+
+  // ─── [تحسين تكلفة Firestore] أعمال الأصل المحدد على دفعات ───
+  // بدلاً من قراءة كل أعمال الأصل دفعة واحدة: أول 15 عملاً مع زر
+  // «عرض المزيد»، وإجمالي التكلفة يُحسب في السيرفر عبر sum()
+  // (قراءة مفوترة واحدة لكل 1000 عمل مطابق) بنفس القيمة القديمة.
+  int _worksPageLimit = 15;
+  String? _worksScopeKey;
+  String? _worksTotalKey;
+  Future<double>? _worksTotalFuture;
 
   @override
   void initState() {
@@ -170,34 +180,20 @@ class _AssetsScreenState extends State<AssetsScreen>
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
-                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('assets')
-                      .doc(widget.groupId)
-                      .collection('items')
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return _buildSheetMessage(
-                        Icons.error_outline,
-                        tr('تعذر تحميل المواقع'),
-                      );
-                    }
-                    if (snapshot.connectionState == ConnectionState.waiting) {
+                // [تحسين تكلفة Firestore] قراءة المواقع من الكاش المشترك
+                // (استريم واحد لكل جلسة) بدلاً من استريم كامل لكل فتح.
+                ListenableBuilder(
+                  listenable: AssetsMetaCache.of(widget.groupId),
+                  builder: (context, _) {
+                    final cache = AssetsMetaCache.of(widget.groupId);
+                    if (!cache.isReady) {
                       return const Padding(
                         padding: EdgeInsets.all(24),
                         child: Center(child: CircularProgressIndicator()),
                       );
                     }
 
-                    final sites =
-                        snapshot.data!.docs
-                            .map((doc) => doc.data()['site'])
-                            .whereType<String>()
-                            .where((site) => site.trim().isNotEmpty)
-                            .toSet()
-                            .toList()
-                          ..sort();
+                    final sites = cache.sites();
 
                     if (sites.isEmpty) {
                       return _buildSheetMessage(
@@ -351,14 +347,13 @@ class _AssetsScreenState extends State<AssetsScreen>
     return _buildDropdownWrapper(
       icon: Icons.location_city,
       label: tr('الموقع'),
-      child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('assets')
-            .doc(widget.groupId)
-            .collection('items')
-            .snapshots(),
-        builder: (context, snap) {
-          if (!snap.hasData) {
+      // [تحسين تكلفة Firestore] الكاش المشترك بدلاً من استريم كامل
+      // لكل قائمة منسدلة — نفس الخيارات بدون قراءات إضافية.
+      child: ListenableBuilder(
+        listenable: AssetsMetaCache.of(widget.groupId),
+        builder: (context, _) {
+          final cache = AssetsMetaCache.of(widget.groupId);
+          if (!cache.isReady) {
             return const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: SizedBox(
@@ -368,10 +363,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             );
           }
 
-          final sites = snap.data!.docs
-              .map((e) => e['site'] as String)
-              .toSet()
-              .toList();
+          final sites = cache.sites();
           final safeSelectedSite = sites.contains(selectedSite)
               ? selectedSite
               : null;
@@ -426,15 +418,13 @@ class _AssetsScreenState extends State<AssetsScreen>
     return _buildDropdownWrapper(
       icon: Icons.place,
       label: tr('المكان'),
-      child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('assets')
-            .doc(widget.groupId)
-            .collection('items')
-            .where('site', isEqualTo: selectedSite)
-            .snapshots(),
-        builder: (context, snap) {
-          if (!snap.hasData) {
+      // [تحسين تكلفة Firestore] مشتق من الكاش المشترك بدلاً من
+      // استريم جديد لكل موقع.
+      child: ListenableBuilder(
+        listenable: AssetsMetaCache.of(widget.groupId),
+        builder: (context, _) {
+          final cache = AssetsMetaCache.of(widget.groupId);
+          if (!cache.isReady) {
             return const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: SizedBox(
@@ -444,10 +434,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             );
           }
 
-          final locations = snap.data!.docs
-              .map((e) => e['location'] as String)
-              .toSet()
-              .toList();
+          final locations = cache.locationsOf(selectedSite);
           final safeSelectedLocation = locations.contains(selectedLocation)
               ? selectedLocation
               : null;
@@ -500,16 +487,12 @@ class _AssetsScreenState extends State<AssetsScreen>
     return _buildDropdownWrapper(
       icon: Icons.precision_manufacturing,
       label: tr('اسم المعدة'),
-      child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('assets')
-            .doc(widget.groupId)
-            .collection('items')
-            .where('site', isEqualTo: selectedSite)
-            .where('location', isEqualTo: selectedLocation)
-            .snapshots(),
-        builder: (context, snap) {
-          if (!snap.hasData) {
+      // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
+      child: ListenableBuilder(
+        listenable: AssetsMetaCache.of(widget.groupId),
+        builder: (context, _) {
+          final cache = AssetsMetaCache.of(widget.groupId);
+          if (!cache.isReady) {
             return const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: SizedBox(
@@ -519,10 +502,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             );
           }
 
-          final names = snap.data!.docs
-              .map((e) => e['name'] as String)
-              .toSet()
-              .toList();
+          final names = cache.assetNamesOf(selectedSite, selectedLocation);
           // قد تصل لقطة Firestore القديمة لحظيًا بعد تعديل الاسم.
           final safeSelectedAssetName = names.contains(selectedAssetName)
               ? selectedAssetName
@@ -575,17 +555,12 @@ class _AssetsScreenState extends State<AssetsScreen>
     return _buildDropdownWrapper(
       icon: Icons.numbers,
       label: tr('رقم المعدة'),
-      child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('assets')
-            .doc(widget.groupId)
-            .collection('items')
-            .where('site', isEqualTo: selectedSite)
-            .where('location', isEqualTo: selectedLocation)
-            .where('name', isEqualTo: selectedAssetName)
-            .snapshots(),
-        builder: (context, snap) {
-          if (!snap.hasData) {
+      // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
+      child: ListenableBuilder(
+        listenable: AssetsMetaCache.of(widget.groupId),
+        builder: (context, _) {
+          final cache = AssetsMetaCache.of(widget.groupId);
+          if (!cache.isReady) {
             return const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: SizedBox(
@@ -595,7 +570,11 @@ class _AssetsScreenState extends State<AssetsScreen>
             );
           }
 
-          final assetDocs = snap.data!.docs;
+          final assetDocs = cache.assetsOf(
+            selectedSite,
+            location: selectedLocation,
+            name: selectedAssetName,
+          );
           final safeSelectedAssetId =
               assetDocs.any((doc) => doc.id == selectedAssetId)
               ? selectedAssetId
@@ -626,7 +605,7 @@ class _AssetsScreenState extends State<AssetsScreen>
             ),
             initialValue: safeSelectedAssetId,
             hint:  Text(tr('اختر رقم المعدة')),
-            items: snap.data!.docs
+            items: assetDocs
                 .map(
                   (doc) => DropdownMenuItem(
                     value: doc.id,
@@ -1108,7 +1087,22 @@ class _AssetsScreenState extends State<AssetsScreen>
   }
 
   /// 📋 الأعمال المحسّنة — مع فلتر الشهر
+  ///
+  /// [تحسين تكلفة Firestore] القائمة تُقرأ على دفعات (أول 15 عملاً
+  /// مع زر «عرض المزيد» — زيادة الحد تدفع قراءة الأعمال الجديدة
+  /// فقط)، وبطاقة الإجمالي تُحسب في السيرفر عبر sum() لكل الأعمال
+  /// المطابقة للفلتر — نفس قيمة الإجمالي القديمة تماماً.
   Widget _buildAssetWorks() {
+    final scopeKey =
+        '$selectedAssetId|${selectedMonth?.millisecondsSinceEpoch}';
+
+    // إعادة ضبط حد القراءة عند تغيير الأصل أو الشهر (قيمة مشتقة
+    // تُحدَّث قبل بناء الاستعلام).
+    if (_worksScopeKey != scopeKey) {
+      _worksScopeKey = scopeKey;
+      _worksPageLimit = 15;
+    }
+
     // ⬇️ بناء الاستعلام: لو فيه شهر محدد، نفلتر بيه (قراءات أقل)
     Query query = FirebaseFirestore.instance
         .collection('assets')
@@ -1116,7 +1110,8 @@ class _AssetsScreenState extends State<AssetsScreen>
         .collection('items')
         .doc(selectedAssetId)
         .collection('works')
-        .orderBy('taskDateTime', descending: true);
+        .orderBy('taskDateTime', descending: true)
+        .limit(_worksPageLimit);
 
     if (selectedMonth != null) {
       final start = DateTime(selectedMonth!.year, selectedMonth!.month, 1);
@@ -1136,8 +1131,10 @@ class _AssetsScreenState extends State<AssetsScreen>
           return const Center(child: CircularProgressIndicator());
         }
 
+        final works = snap.data!.docs;
+
         // ⬇️ شريط الفلتر دايمًا ظاهر فوق النتائج
-        if (snap.data!.docs.isEmpty) {
+        if (works.isEmpty) {
           return Column(
             children: [
               _buildMonthFilterBar(),
@@ -1168,13 +1165,7 @@ class _AssetsScreenState extends State<AssetsScreen>
           );
         }
 
-        double total = 0;
-        final works = snap.data!.docs;
-
-        for (var doc in works) {
-          final d = doc.data() as Map<String, dynamic>;
-          total += (d['cost'] as num?)?.toDouble() ?? 0;
-        }
+        final maybeMore = works.length == _worksPageLimit;
 
         return Column(
           children: [
@@ -1182,12 +1173,8 @@ class _AssetsScreenState extends State<AssetsScreen>
             ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: works.length + 1,
+              itemCount: works.length,
               itemBuilder: (context, index) {
-                if (index == works.length) {
-                  return _buildTotalCard(total);
-                }
-
                 final doc = works[index];
                 final d = doc.data() as Map<String, dynamic>;
                 final date = d['taskDateTime'] != null
@@ -1204,10 +1191,88 @@ class _AssetsScreenState extends State<AssetsScreen>
                 );
               },
             ),
+            // زر تحميل المزيد — يُقرأ الجديد فقط [تحسين تكلفة Firestore]
+            if (maybeMore)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
+                child: Center(
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(
+                      () => _worksPageLimit += 15,
+                    ),
+                    icon: const Icon(Icons.expand_more, size: 20),
+                    label: Text(tr('عرض المزيد من الأعمال')),
+                  ),
+                ),
+              ),
+            // بطاقة الإجمالي — محسوبة في السيرفر لكل الأعمال المطابقة
+            // (نفس القيمة القديمة حتى لو لم تُعرض كل الدفعات بعد).
+            if (!maybeMore)
+              // كل الأعمال محمّلة: الإجمالي محلي وحي بلا قراءات إضافية.
+              _buildTotalCard(
+                works.fold<double>(0, (total, doc) {
+                  final data = doc.data() as Map<String, dynamic>;
+                  return total + ((data['cost'] as num?)?.toDouble() ?? 0);
+                }),
+              )
+            else
+            FutureBuilder<double>(
+              // يُعاد الحساب عند أي تغيير في الأعمال المعروضة.
+              future: _worksTotalFor(
+                '$scopeKey|${works.map((d) => '${d.id}:${(d.data() as Map<String, dynamic>)['cost']}').join(',')}',
+              ),
+              builder: (context, totalSnap) {
+                if (!totalSnap.hasData) {
+                  return const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                }
+                return _buildTotalCard(totalSnap.data ?? 0);
+              },
+            ),
           ],
         );
       },
     );
+  }
+
+  /// إجمالي تكلفة أعمال الأصل (المطابقة لفلتر الشهر) عبر تجميع sum()
+  /// في السيرفر — مع كاش لكل نطاق (أصل + شهر) لتفادي تكرار الاستعلام.
+  Future<double> _worksTotalFor(String scopeKey) {
+    if (_worksTotalKey != scopeKey || _worksTotalFuture == null) {
+      _worksTotalKey = scopeKey;
+
+      Query<Map<String, dynamic>> aggQuery = FirebaseFirestore.instance
+          .collection('assets')
+          .doc(widget.groupId)
+          .collection('items')
+          .doc(selectedAssetId)
+          .collection('works');
+
+      if (selectedMonth != null) {
+        final start =
+            DateTime(selectedMonth!.year, selectedMonth!.month, 1);
+        final end =
+            DateTime(selectedMonth!.year, selectedMonth!.month + 1, 1);
+        aggQuery = aggQuery
+            .where(
+              'taskDateTime',
+              isGreaterThanOrEqualTo: Timestamp.fromDate(start),
+            )
+            .where('taskDateTime', isLessThan: Timestamp.fromDate(end));
+      }
+
+      _worksTotalFuture = aggQuery
+          .aggregate(sum('cost'))
+          .get()
+          .then((agg) => agg.getSum('cost') ?? 0.0);
+    }
+    return _worksTotalFuture!;
   }
 
   /// 📋 الأعمال على مستوى الموقع أو المكان — لا يتم الاستعلام إلا عند الطلب
@@ -1412,10 +1477,20 @@ class _AssetsScreenState extends State<AssetsScreen>
 
     for (final item in itemsSnap.docs) {
       final itemData = item.data() as Map<String, dynamic>;
-      final worksSnap = await item.reference
+      // [تحسين تكلفة Firestore] فلتر الشهر يُطبَّق في السيرفر (نفس
+      // النتائج) فلا تُقرأ أعمال خارج الشهر المطلوب إطلاقاً.
+      var worksQuery = item.reference
           .collection('works')
-          .orderBy('taskDateTime', descending: true)
-          .get();
+          .orderBy('taskDateTime', descending: true);
+      if (start != null && end != null) {
+        worksQuery = worksQuery
+            .where(
+              'taskDateTime',
+              isGreaterThanOrEqualTo: Timestamp.fromDate(start),
+            )
+            .where('taskDateTime', isLessThan: Timestamp.fromDate(end));
+      }
+      final worksSnap = await worksQuery.get();
 
       for (final work in worksSnap.docs) {
         final data = Map<String, dynamic>.from(work.data());

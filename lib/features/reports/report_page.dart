@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:maintenance/features/workspace/add_task_screen.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
+import 'package:maintenance/core/services/assets_meta_cache.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
 
 // import 'package:maintenance/addTask.dart'; // Assuming this is not directly needed for the UI redesign
@@ -282,28 +283,24 @@ class _AddReportPageState extends State<AddReportPage> {
   }
 
   Widget _buildSiteDropdown() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('assets')
-          .doc(widget.groupId)
-          .collection('items')
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
+    // [تحسين تكلفة Firestore] الكاش المشترك بدلاً من استريم كامل
+    // لكل قائمة منسدلة — نفس الخيارات بدون قراءات إضافية.
+    return ListenableBuilder(
+      listenable: AssetsMetaCache.of(widget.groupId),
+      builder: (context, _) {
+        final cache = AssetsMetaCache.of(widget.groupId);
+        if (!cache.isReady) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (!snap.hasData || snap.data!.docs.isEmpty) {
+
+        final sites = cache.sites();
+        if (sites.isEmpty) {
           return DropdownButtonFormField(
             decoration: InputDecoration(labelText: tr('لا توجد مواقع متاحة')),
             items: [],
             onChanged: null,
           );
         }
-
-        final sites = snap.data!.docs
-            .map((e) => e['site'] as String)
-            .toSet()
-            .toList();
 
         return DropdownButtonFormField<String>(
           initialValue: selectedSite,
@@ -331,29 +328,23 @@ class _AddReportPageState extends State<AddReportPage> {
 
   Widget _buildLocationDropdown() {
     if (selectedSite == null) return const SizedBox.shrink();
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('assets')
-          .doc(widget.groupId)
-          .collection('items')
-          .where('site', isEqualTo: selectedSite)
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
+    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
+    return ListenableBuilder(
+      listenable: AssetsMetaCache.of(widget.groupId),
+      builder: (context, _) {
+        final cache = AssetsMetaCache.of(widget.groupId);
+        if (!cache.isReady) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (!snap.hasData || snap.data!.docs.isEmpty) {
+
+        final locations = cache.locationsOf(selectedSite);
+        if (locations.isEmpty) {
           return DropdownButtonFormField(
             decoration: InputDecoration(labelText: tr('لا توجد أماكن متاحة')),
             items: [],
             onChanged: null,
           );
         }
-
-        final locations = snap.data!.docs
-            .map((e) => e['location'] as String)
-            .toSet()
-            .toList();
 
         return DropdownButtonFormField<String>(
           initialValue: selectedLocation,
@@ -382,30 +373,23 @@ class _AddReportPageState extends State<AddReportPage> {
     if (selectedSite == null || selectedLocation == null) {
       return const SizedBox.shrink();
     }
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('assets')
-          .doc(widget.groupId)
-          .collection('items')
-          .where('site', isEqualTo: selectedSite)
-          .where('location', isEqualTo: selectedLocation)
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
+    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
+    return ListenableBuilder(
+      listenable: AssetsMetaCache.of(widget.groupId),
+      builder: (context, _) {
+        final cache = AssetsMetaCache.of(widget.groupId);
+        if (!cache.isReady) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (!snap.hasData || snap.data!.docs.isEmpty) {
+
+        final names = cache.assetNamesOf(selectedSite, selectedLocation);
+        if (names.isEmpty) {
           return DropdownButtonFormField(
             decoration: InputDecoration(labelText: tr('لا توجد معدات متاحة')),
             items: [],
             onChanged: null,
           );
         }
-
-        final names = snap.data!.docs
-            .map((e) => e['name'] as String)
-            .toSet()
-            .toList();
 
         return DropdownButtonFormField<String>(
           initialValue: selectedAssetName,
@@ -435,20 +419,21 @@ class _AddReportPageState extends State<AddReportPage> {
         selectedAssetName == null) {
       return const SizedBox.shrink();
     }
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('assets')
-          .doc(widget.groupId)
-          .collection('items')
-          .where('site', isEqualTo: selectedSite)
-          .where('location', isEqualTo: selectedLocation)
-          .where('name', isEqualTo: selectedAssetName)
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
+    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
+    return ListenableBuilder(
+      listenable: AssetsMetaCache.of(widget.groupId),
+      builder: (context, _) {
+        final cache = AssetsMetaCache.of(widget.groupId);
+        if (!cache.isReady) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (!snap.hasData || snap.data!.docs.isEmpty) {
+
+        final assetDocs = cache.assetsOf(
+          selectedSite,
+          location: selectedLocation,
+          name: selectedAssetName,
+        );
+        if (assetDocs.isEmpty) {
           return DropdownButtonFormField(
             decoration: InputDecoration(labelText: tr('لا توجد أرقام معدات متاحة')),
             items: [],
@@ -463,14 +448,14 @@ class _AddReportPageState extends State<AddReportPage> {
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
           hint:  Text(tr('اختر رقم المعدة')),
-          items: snap.data!.docs.map((doc) {
+          items: assetDocs.map((doc) {
             return DropdownMenuItem(
               value: doc.id,
               child: Text(doc['number'] ?? tr('بدون رقم')),
             );
           }).toList(),
           onChanged: (v) {
-            final selectedDoc = snap.data!.docs.firstWhere(
+            final selectedDoc = assetDocs.firstWhere(
               (doc) => doc.id == v,
             );
 

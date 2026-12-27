@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:intl/intl.dart';
 import 'package:maintenance/features/store/order_status_badge.dart';
 import 'package:maintenance/features/store/store_order_model.dart';
@@ -28,43 +29,26 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
 
     return Scaffold(
       appBar: AppBar(title:  Text(tr('طلباتي')), centerTitle: true),
-      body: StreamBuilder<List<StoreOrderModel>>(
-        stream: orderService.getCustomerOrders(
+      // [تحسين تكلفة Firestore] طلبات العميل على صفحات (15 طلباً)
+      // مع تحديث حي وتمرير لا نهائي — بدلاً من استريم يقرأ كل الطلبات.
+      body: FirestorePagination(
+        query: orderService.getCustomerOrdersQuery(
           widget.groupId,
           widget.customerId,
         ),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.error_outline, size: 64, color: Colors.red),
-                  const SizedBox(height: 16),
-                  Text(trParams('حدث خطأ: {p1}', {'p1': snapshot.error})),
-                ],
-              ),
-            );
-          }
-
-          final orders = snapshot.data ?? [];
-
-          if (orders.isEmpty) {
-            return _buildEmptyState(context);
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: orders.length,
-            itemBuilder: (context, index) {
-              final order = orders[index];
-              return _buildOrderCard(context, order);
-            },
-          );
+        limit: 15,
+        viewType: ViewType.list,
+        isLive: true,
+        padding: const EdgeInsets.all(12),
+        initialLoader: const Center(child: CircularProgressIndicator()),
+        bottomLoader: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        onEmpty: _buildEmptyState(context),
+        itemBuilder: (context, docs, index) {
+          final order = StoreOrderModel.fromFirestore(docs[index]);
+          return _buildOrderCard(context, order);
         },
       ),
     );

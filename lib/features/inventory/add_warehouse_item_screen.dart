@@ -299,8 +299,9 @@ class _AddInventoryItemScreenState extends State<AddInventoryItemScreen> {
   int inventoryItemsCount = 0;
   Future<int?> getInventoryItemsCount() async {
     try {
-      final snapshot = await _itemsRef.get();
-      final count = snapshot.docs.length;
+      // count() التجميعي بدل قراءة كل الأصناف للتحقق من حد الخطة.
+      final snapshot = await _itemsRef.count().get();
+      final count = snapshot.count ?? 0;
       if (mounted) setState(() => inventoryItemsCount = count);
       return count;
     } catch (e) {

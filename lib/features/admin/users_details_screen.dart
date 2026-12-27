@@ -35,7 +35,7 @@ class _UserDetailsState extends State<UserDetails> {
     if (!allowed) {
       return const _GroupOverview(
         group: <String, dynamic>{},
-        sections: <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{},
+        sections: <String, _SectionData>{},
       );
     }
     return _loadOverview();
@@ -52,24 +52,45 @@ class _UserDetailsState extends State<UserDetails> {
     // واحد كان يفشل كلياً عند رفض أي قسم واحد (permission-denied)
     // فتظهر شاشة خطأ عامة بدل بيانات المجموعة نفسها. القسم المرفوض
     // يُعرض فارغاً ويُسجّل سببه، وباقي الأقسام تعمل طبيعياً.
-    Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> loadSection(
+    //
+    // [تحسين تكلفة Firestore] العدّ الدقيق لكل قسم بـ count() التجميعي
+    // (قراءة إحصاء واحدة من الفهرس) + جلب أول 100 مستند فقط للعرض
+    // داخل القسم الموسّع — بدل تحميل كل مستندات كل قسم كاملة
+    // (مخزون/فواتير/حضور/طلبات... كانت تُقرأ جميعها لعرض رقم فقط).
+    Future<_SectionData> loadSection(
       String label,
       Query<Map<String, dynamic>> query,
     ) async {
       try {
-        final snap = await query.get();
-        return snap.docs;
+        final countSnap = await query.count().get();
+        final docsSnap = await query.limit(100).get();
+        final count = countSnap.count ?? docsSnap.docs.length;
+        return _SectionData(count: count, docs: docsSnap.docs);
       } catch (e) {
         debugPrint('Group overview section "$label" failed: $e');
+        return const _SectionData(count: 0, docs: []);
+      }
+    }
+
+    // قسم الأعضاء يظل بقراءة كاملة (عددهم محدود بحجم الفريق ويُستخدم
+    // في بيانات المجموعة بالأعلى).
+    Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+        loadMembers() async {
+      try {
+        final snap = await firestore
+            .collection('teams')
+            .doc(widget.groupId)
+            .collection('members')
+            .get();
+        return snap.docs;
+      } catch (e) {
+        debugPrint('Group overview section "الأعضاء" failed: $e');
         return const [];
       }
     }
 
-    final results = await Future.wait([
-      loadSection(
-        'الأعضاء',
-        firestore.collection('teams').doc(widget.groupId).collection('members'),
-      ),
+    final membersDocs = await loadMembers();
+    final sectionResults = await Future.wait([
       loadSection(
         'بصمات الوجه',
         firestore
@@ -140,20 +161,29 @@ class _UserDetailsState extends State<UserDetails> {
       ),
     ]);
 
+    _SectionData sectionAt(int index) {
+      final r = sectionResults[index];
+      if (r is _SectionData) return r;
+      return const _SectionData(count: 0, docs: []);
+    }
+
     return _GroupOverview(
       group: groupSnapshot.data() ?? <String, dynamic>{},
       sections: {
-        'الأعضاء': results[0],
-        'بصمات الوجه': results[1],
-        'المهام': results[2],
-        'الأصول': results[3],
-        'المخزون': results[4],
-        'سجلات الحضور': results[5],
-        'الفواتير': results[6],
-        'العملاء والموردون': results[7],
-        'صلاحيات الموظفين': results[8],
-        'طلبات المتجر': results[9],
-        'منتجات المتجر': results[10],
+        'الأعضاء': _SectionData(
+          count: membersDocs.length,
+          docs: membersDocs,
+        ),
+        'بصمات الوجه': sectionAt(0),
+        'المهام': sectionAt(1),
+        'الأصول': sectionAt(2),
+        'المخزون': sectionAt(3),
+        'سجلات الحضور': sectionAt(4),
+        'الفواتير': sectionAt(5),
+        'العملاء والموردون': sectionAt(6),
+        'صلاحيات الموظفين': sectionAt(7),
+        'طلبات المتجر': sectionAt(8),
+        'منتجات المتجر': sectionAt(9),
       },
     );
   }
@@ -212,10 +242,12 @@ class _UserDetailsState extends State<UserDetails> {
 
   Widget _buildContent(_GroupOverview overview) {
     final group = overview.group;
-    final result =
-        overview.sections['الأعضاء']?.map((doc) => doc.data()).toList() ?? [];
+    final result = overview.sections['الأعضاء']?.docs
+            .map((doc) => doc.data())
+            .toList() ??
+        <Map<String, dynamic>>[];
     final activeSections = overview.sections.entries
-        .where((entry) => entry.value.isNotEmpty)
+        .where((entry) => entry.value.count > 0)
         .toList();
 
     return RefreshIndicator(
@@ -553,7 +585,7 @@ class _UserDetailsState extends State<UserDetails> {
   }
 
   Widget _buildStats(
-    Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> sections,
+    Map<String, _SectionData> sections,
   ) {
     final stats = <MapEntry<String, IconData>>[
       MapEntry('الأعضاء', Icons.people_alt_outlined),
@@ -587,7 +619,7 @@ class _UserDetailsState extends State<UserDetails> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${sections[stat.key]?.length ?? 0}',
+                      '${sections[stat.key]?.count ?? 0}',
                       style: const TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.bold,
@@ -695,7 +727,7 @@ class _UserDetailsState extends State<UserDetails> {
 
   Widget _buildSection(
     String title,
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+    _SectionData section,
   ) {
     return Card(
       elevation: 0,
@@ -705,13 +737,29 @@ class _UserDetailsState extends State<UserDetails> {
           radius: 18,
           backgroundColor: const Color(0xFFE0E7FF),
           child: Text(
-            '${documents.length}',
+            '${section.count}',
             style: const TextStyle(color: Color(0xFF3730A3)),
           ),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(trParams('{p1} سجل', {'p1': documents.length})),
-        children: documents.map(_buildDocumentTile).toList(),
+        subtitle: Text(trParams('{p1} سجل', {'p1': section.count})),
+        children: [
+          ...section.docs.map(_buildDocumentTile).toList(),
+          // [تحسين تكلفة Firestore] عرض أول 100 مستند فقط لكل قسم —
+          // العدد الإجمالي الدقيق يظهر في شارة القسم.
+          if (section.count > section.docs.length)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.more_horiz_rounded, size: 20),
+              title: Text(
+                trParams(
+                  'يتم عرض أول {p1} سجل من إجمالي {p2}',
+                  {'p1': '${section.docs.length}', 'p2': '${section.count}'},
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -780,11 +828,20 @@ class _UserDetailsState extends State<UserDetails> {
   }
 }
 
+/// [تحسين تكلفة Firestore] بيانات قسم واحد في نظرة المجموعة:
+/// العدد الدقيق (count تجميعي) + أول 100 مستند للعرض.
+class _SectionData {
+  const _SectionData({required this.count, required this.docs});
+
+  final int count;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
+}
+
 class _GroupOverview {
   const _GroupOverview({required this.group, required this.sections});
 
   final Map<String, dynamic> group;
-  final Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>> sections;
+  final Map<String, _SectionData> sections;
 }
 
 class _StatusBadge extends StatelessWidget {

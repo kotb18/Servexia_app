@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -19,6 +20,23 @@ class JournalScreen extends StatefulWidget {
 
 class _JournalScreenState extends State<JournalScreen> {
   String _filterSource = 'all'; // all / manual / auto / maintenance / opening
+
+  /// استعلام القيود مع دعم الصفحات.
+  ///
+  /// [تحسين تكلفة Firestore] كان الاستريم يقرأ كل القيود دفعة واحدة
+  /// ويُفلتر المصدر محلياً. الآن: الفلترة تتم في السيرفر والعرض على
+  /// صفحات (15 قيداً) مع تمرير لا نهائي وتحديث حي — نفس النتائج
+  /// تماماً مع قراءة المُعرض فقط.
+  Query<Map<String, dynamic>> get _journalQuery {
+    var query = AccountingService.entriesRef(widget.groupId).orderBy(
+      'createdAt',
+      descending: true,
+    );
+    if (_filterSource != 'all') {
+      query = query.where('source', isEqualTo: _filterSource);
+    }
+    return query;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,38 +89,32 @@ class _JournalScreenState extends State<JournalScreen> {
           children: [
             _buildFilterChips(),
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: AccountingService.entriesRef(widget.groupId)
-                    .orderBy('createdAt', descending: true)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return _buildEmpty(tr('حدث خطأ في تحميل القيود'),
-                        Icons.error_outline_rounded);
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(
-                        child: CircularProgressIndicator(strokeWidth: 3));
-                  }
-                  var entries = snapshot.data?.docs
-                          .map((d) => JournalEntryModel.fromFirestore(d))
-                          .toList() ??
-                          <JournalEntryModel>[];
-                  if (_filterSource != 'all') {
-                    entries = entries
-                        .where((e) => e.source == _filterSource)
-                        .toList();
-                  }
-                  if (entries.isEmpty) {
-                    return _buildEmpty(tr('لا توجد قيود بعد'), Icons.receipt_long_rounded);
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) =>
-                        _buildEntryCard(entries[index]),
-                  );
-                },
+              // [تحسين تكلفة Firestore] قائمة القيود على صفحات (15 قيداً)
+              // بدلاً من استريم يقرأ كل القيود دفعة واحدة.
+              child: FirestorePagination(
+                key: ValueKey('journal-$_filterSource'),
+                query: _journalQuery,
+                limit: 15,
+                viewType: ViewType.list,
+                isLive: true,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                initialLoader: const Center(
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                bottomLoader: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  ),
+                ),
+                onEmpty: _buildEmpty(
+                  tr('لا توجد قيود بعد'),
+                  Icons.receipt_long_rounded,
+                ),
+                itemBuilder: (context, docs, index) =>
+                    _buildEntryCard(
+                  JournalEntryModel.fromFirestore(docs[index]),
+                ),
               ),
             ),
           ],

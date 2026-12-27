@@ -1,4 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 
 import 'package:maintenance/features/accounts/accounting_models.dart';
@@ -20,51 +22,34 @@ class VouchersScreen extends StatefulWidget {
 }
 
 class _VouchersScreenState extends State<VouchersScreen> {
-  bool _loading = true;
-  String? _error;
-  List<VoucherModel> _vouchers = [];
   String _filterType = '';
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  /// عدّاد لإعادة بناء قائمة الترقيم عند طلب التحديث اليدوي من الزر.
+  int _refreshTick = 0;
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final vouchers = await PaymentService.listVouchers(
-        widget.groupId,
-        type: _filterType.isEmpty ? null : _filterType,
-      );
-      if (!mounted) return;
-      setState(() {
-        _vouchers = vouchers;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+  /// [تحسين تكلفة Firestore] استعلام السندات للعرض بالترقيم:
+  /// 20 سنداً لكل دفعة (تمرير تلقائي عند نهاية القائمة) + فلتر النوع
+  /// نُزّل إلى السيرفر بدل تحميل كل السندات ثم فلترتها محلياً —
+  /// نفس النتائج تماماً بقراءات أقل بكثير، والتحديث فوري (isLive).
+  Query<Map<String, dynamic>> get _vouchersQuery {
+    Query<Map<String, dynamic>> query =
+        PaymentService.vouchersRef(widget.groupId)
+            .orderBy('date', descending: true);
+    if (_filterType.isNotEmpty) {
+      query = query.where('type', isEqualTo: _filterType);
     }
+    return query;
   }
 
   Future<void> _openNewVoucher() async {
-    final created = await showModalBottomSheet<bool>(
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _NewVoucherSheet(groupId: widget.groupId),
     );
-    if (created == true) {
-      await _load();
-    }
+    // [تحسين تكلفة Firestore] لا حاجة لإعادة تحميل يدوية — القائمة
+    // تُحدّث تلقائياً عبر البث المباشر للقائمة المترقمة.
   }
 
   /// [إصلاح 5.2 — تقرير المراجعة الثانية] حذف/إلغاء السند:
@@ -101,7 +86,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
     try {
       await PaymentService.deleteVoucher(widget.groupId, voucher.id);
       showAppSnackBar(context, tr('تم حذف السند غير المرحّل.'));
-      await _load();
+      // [تحسين تكلفة Firestore] التحديث يصل تلقائياً عبر بث القائمة المترقمة.
     } catch (e) {
       showAppSnackBar(context, '${tr('تعذر الحذف:')} $e', error: true);
     }
@@ -167,7 +152,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         cancelledByName: user?.displayName ?? user?.email ?? '',
       );
       showAppSnackBar(context, tr('تم إلغاء السند بقيد عكسي موثق.'));
-      await _load();
+      // [تحسين تكلفة Firestore] التحديث يصل تلقائياً عبر بث القائمة المترقمة.
     } catch (e) {
       showAppSnackBar(context, '${tr('تعذر الإلغاء:')} $e', error: true);
     }
@@ -183,7 +168,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            onPressed: _load,
+            onPressed: () => setState(() => _refreshTick++),
             icon: const Icon(Icons.refresh_rounded),
             tooltip: tr('تحديث'),
           ),
@@ -196,27 +181,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         backgroundColor: const Color(0xFF0F9D91),
         foregroundColor: Colors.white,
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? _buildError()
-              : _buildBody(),
-    );
-  }
-
-  Widget _buildError() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 60, color: Color(0xFFDC2626)),
-          const SizedBox(height: 12),
-          Text(_error!, textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: _load, child: Text(tr('إعادة المحاولة'))),
-        ],
-      ),
+      body: _buildBody(),
     );
   }
 
@@ -241,35 +206,45 @@ class _VouchersScreenState extends State<VouchersScreen> {
                   selected: _filterType == entry.key,
                   onSelected: (_) {
                     setState(() => _filterType = entry.key);
-                    _load();
                   },
                 ),
             ],
           ),
         ),
+        // [تحسين تكلفة Firestore] قائمة السندات مترقمة (FirestorePagination):
+        // 20 سنداً لكل دفعة مع تمرير تلقائي، بدل ListView بكل السندات.
         Expanded(
-          child: _vouchers.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.receipt_long_rounded,
-                          size: 70, color: Colors.grey[300]),
-                      const SizedBox(height: 12),
-                      Text(tr('لا توجد سندات بعد'),
-                          style: TextStyle(color: Colors.grey[500])),
-                      const SizedBox(height: 4),
-                      Text(tr('اضغط "سند جديد" لإنشاء أول سند'),
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey[400])),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-                  itemCount: _vouchers.length,
-                  itemBuilder: (_, i) => _buildCard(_vouchers[i]),
-                ),
+          child: FirestorePagination(
+            key: ValueKey('$_filterType-$_refreshTick'),
+            query: _vouchersQuery,
+            limit: 20,
+            viewType: ViewType.list,
+            isLive: true,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+            initialLoader: const Center(child: CircularProgressIndicator()),
+            bottomLoader: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            onEmpty: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.receipt_long_rounded,
+                      size: 70, color: Colors.grey[300]),
+                  const SizedBox(height: 12),
+                  Text(tr('لا توجد سندات بعد'),
+                      style: TextStyle(color: Colors.grey[500])),
+                  const SizedBox(height: 4),
+                  Text(tr('اضغط "سند جديد" لإنشاء أول سند'),
+                      style: TextStyle(
+                          fontSize: 12, color: Colors.grey[400])),
+                ],
+              ),
+            ),
+            itemBuilder: (context, docs, index) =>
+                _buildCard(VoucherModel.fromFirestore(docs[index])),
+          ),
         ),
       ],
     );
