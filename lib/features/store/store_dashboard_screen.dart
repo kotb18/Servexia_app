@@ -63,9 +63,6 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
   // ========== عدد الطلبات الجديدة ==========
 
   // ========== إجمالي المبيعات ==========
-  // [تحسين تكلفة Firestore] التجميع يُنفَّذ في السيرفر (قراءة مفوترة
-  // واحدة لكل 1000 طلب مطابق) بدلاً من قراءة كل الطلبات المسلَّمة
-  // وجمعها محلياً — نفس القيمة تماماً.
   Future<double> getTotalSales(String storeId) async {
     try {
       final querySnapshot = await FirebaseFirestore.instance
@@ -73,10 +70,14 @@ class _StoreDashboardScreenState extends State<StoreDashboardScreen> {
           .doc(storeId)
           .collection('items')
           .where('status', isEqualTo: 'delivered')
-          .aggregate(sum('total'))
           .get();
 
-      return querySnapshot.getSum('total') ?? 0.0;
+      double total = 0;
+      for (var doc in querySnapshot.docs) {
+        final data = doc.data();
+        total += (data['total'] as num?)?.toDouble() ?? 0;
+      }
+      return total;
     } catch (e) {
       debugPrint('Error getting total sales: $e');
       return 0.0;

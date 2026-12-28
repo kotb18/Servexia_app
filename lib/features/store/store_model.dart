@@ -78,7 +78,7 @@ class StoreModel {
       settings: StoreSettings.fromMap(data['settings'] ?? {}),
       isClothes: data['isClothes'] ?? false,
       shippingFee: (data['shippingFee'] ?? 0).toDouble(),
-      deviceToken: data['deviceToken'],
+      deviceToken: (data['deviceToken'] ?? '').toString(),
       activityType: data['activityType'],
     );
   }

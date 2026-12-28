@@ -541,7 +541,7 @@ class _StoreScreenState extends State<StoreScreen> {
                         key: ValueKey(
                           '$selectedLocation-$searchText-$deletedItems',
                         ),
-                        limit: 20,
+                        limit: widget.isFromInvoice ? 1000 : 10,
                         isLive: true,
                         query: itemsQuery(),
                         viewType: ViewType.list,

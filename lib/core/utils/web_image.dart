@@ -1,15 +1,12 @@
 import 'dart:convert';
-import 'dart:ui_web' as ui_web;
 
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
-import 'package:universal_html/universal_html.dart' as html;
 
-/// صورة موحّدة للويب مع مسار احتياطي عبر عنصر img أصلي.
+/// صورة موحّدة للويب.
 ///
 /// بعض سجلات Firestore القديمة تحتوي الرابط كنص JSON مقتبس أو كمصفوفة
-/// نصية، لذلك يتم تنظيف القيمة قبل تمريرها إلى المتصفح. عنصر img الأصلي
-/// يبقى كخطة بديلة للروابط التي يرفض Flutter تحميلها بسبب CORS.
+/// نصية، لذلك يتم تنظيف القيمة قبل تحميلها.
 class WebImage extends StatefulWidget {
   final String src;
   final double? width;
@@ -34,15 +31,9 @@ class WebImage extends StatefulWidget {
 
 class _WebImageState extends State<WebImage>
     with AutomaticKeepAliveClientMixin {
-  static int _counter = 0;
-
-  late final String _viewId;
-  html.ImageElement? _imgElement;
   String _resolvedSrc = '';
-  // عنصر img الأصلي هو المسار الأساسي على الويب؛ عرض الصور لا يحتاج CORS
-  // بينما Image.network قد يفشل عند اختلاف إعدادات bucket القديمة.
-  bool _useHtmlFallback = true;
-  bool _htmlFallbackFailed = false;
+  // القيمة الأصلية (رابط أو مسار Storage) لمقارنتها عند إعادة البناء.
+  String _source = '';
 
   @override
   bool get wantKeepAlive => true;
@@ -50,43 +41,20 @@ class _WebImageState extends State<WebImage>
   @override
   void initState() {
     super.initState();
-    final source = _normalizeSource(widget.src);
-    _resolvedSrc = _isWebUrl(source) ? source : '';
-    _viewId = 'servexia-image-${_counter++}';
-    ui_web.platformViewRegistry.registerViewFactory(_viewId, (int id) {
-      final image = html.ImageElement()
-        ..src = _resolvedSrc
-        ..setAttribute('alt', '')
-        ..setAttribute('decoding', 'async')
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..style.display = 'block'
-        ..style.objectFit = _objectFit(widget.fit)
-        ..style.pointerEvents = 'none';
-      _applyClipStyle(image);
-      image.onError.listen((_) {
-        if (mounted) setState(() => _htmlFallbackFailed = true);
-      });
-      _imgElement = image;
-      return image;
-    });
-    _resolveStorageSource(source);
+    _setSource(_normalizeSource(widget.src));
   }
 
   @override
   void didUpdateWidget(covariant WebImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final nextSource = _normalizeSource(widget.src);
-    if (nextSource != _resolvedSrc) {
-      _resolvedSrc = _isWebUrl(nextSource) ? nextSource : '';
-      _useHtmlFallback = true;
-      _htmlFallbackFailed = false;
-      _imgElement?.src = _resolvedSrc;
-      _resolveStorageSource(nextSource);
-    }
-    if (widget.fit != oldWidget.fit) {
-      _imgElement?.style.objectFit = _objectFit(widget.fit);
-    }
+    final next = _normalizeSource(widget.src);
+    if (next != _source) _setSource(next);
+  }
+
+  void _setSource(String source) {
+    _source = source;
+    _resolvedSrc = _isWebUrl(source) ? source : '';
+    _resolveStorageSource(source);
   }
 
   String _normalizeSource(String value) {
@@ -119,7 +87,8 @@ class _WebImageState extends State<WebImage>
 
   bool _isWebUrl(String source) {
     final uri = Uri.tryParse(source);
-    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    return uri != null &&
+        const {'http', 'https', 'data', 'blob'}.contains(uri.scheme);
   }
 
   Future<void> _resolveStorageSource(String source) async {
@@ -130,48 +99,10 @@ class _WebImageState extends State<WebImage>
           : FirebaseStorage.instance.ref(source);
       final downloadUrl = await reference.getDownloadURL();
       if (!mounted || _normalizeSource(widget.src) != source) return;
-      setState(() {
-        _resolvedSrc = downloadUrl;
-        _useHtmlFallback = true;
-        _htmlFallbackFailed = false;
-      });
+      setState(() => _resolvedSrc = downloadUrl);
     } catch (error) {
       debugPrint('تعذر تحويل مسار Firebase Storage إلى رابط تنزيل: $error');
-      if (mounted) setState(() => _htmlFallbackFailed = true);
     }
-  }
-
-  String _objectFit(BoxFit? fit) {
-    switch (fit) {
-      case BoxFit.contain:
-      case BoxFit.scaleDown:
-      case BoxFit.fitHeight:
-        return 'contain';
-      case BoxFit.fill:
-      case BoxFit.fitWidth:
-        return 'fill';
-      case BoxFit.none:
-        return 'none';
-      case BoxFit.cover:
-      default:
-        return 'cover';
-    }
-  }
-
-  void _applyClipStyle(html.ImageElement image) {
-    final clipRRect = context.findAncestorWidgetOfExactType<ClipRRect>();
-    final isCircle = context.findAncestorWidgetOfExactType<ClipOval>() != null ||
-        context.findAncestorWidgetOfExactType<CircleAvatar>() != null;
-
-    if (isCircle) {
-      image.style.borderRadius = '50%';
-    } else if (clipRRect != null) {
-      final radius = clipRRect.borderRadius.resolve(Directionality.of(context));
-      image.style.borderRadius =
-          '${radius.topLeft.x}px ${radius.topRight.x}px '
-          '${radius.bottomRight.x}px ${radius.bottomLeft.x}px';
-    }
-    image.style.overflow = 'hidden';
   }
 
   @override
@@ -185,28 +116,24 @@ class _WebImageState extends State<WebImage>
       );
     }
 
-    Widget content;
-    if (_useHtmlFallback && !_htmlFallbackFailed) {
-      content = HtmlElementView(viewType: _viewId);
-    } else {
-      content = Image.network(
-        _resolvedSrc,
-        width: widget.width,
-        height: widget.height,
-        fit: widget.fit,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return widget.placeholder ?? _loadingPlaceholder(progress);
-        },
-        errorBuilder: (context, error, stackTrace) {
-          return widget.errorWidget ?? _errorPlaceholder();
-        },
-      );
-    }
-
-    return SizedBox(width: widget.width, height: widget.height, child: content);
+    return Image.network(
+      _resolvedSrc,
+      width: widget.width,
+      height: widget.height,
+      fit: widget.fit ?? BoxFit.cover,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.medium,
+      // يرسم الصورة داخل Flutter، ولو منعها CORS يستخدم عنصر img.
+      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return widget.placeholder ?? _loadingPlaceholder(progress);
+      },
+      errorBuilder: (context, error, stackTrace) {
+        debugPrint('تعذر تحميل الصورة: $_resolvedSrc ($error)');
+        return widget.errorWidget ?? _errorPlaceholder();
+      },
+    );
   }
 
   Widget _loadingPlaceholder(ImageChunkEvent? progress) {

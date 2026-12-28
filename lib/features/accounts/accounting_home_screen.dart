@@ -49,19 +49,6 @@ class _AccountingHomeScreenState extends State<AccountingHomeScreen> {
 
   String get _groupId => widget.groupId;
 
-  // [تحسين تكلفة Firestore] عدّادات الإحصاءات بـ count() التجميعي:
-  // قراءة إحصاء واحدة (فهرسية) بدل تحميل كل مستندات القيود والحسابات
-  // عبر بثّين كاملين — الرقم نفسه تماماً بتكلفة أقل بمراتب.
-  // تُحسب مرة عند فتح الشاشة وتُعاد عند إعادة فتحها.
-  late final Future<int> _entriesCountFuture =
-      AccountingService.entriesRef(_groupId).count().get().then(
-            (s) => s.count ?? 0,
-          );
-  late final Future<int> _accountsCountFuture =
-      AccountingService.accountsRef(_groupId).count().get().then(
-            (s) => s.count ?? 0,
-          );
-
   @override
   void initState() {
     super.initState();
@@ -315,40 +302,45 @@ class _AccountingHomeScreenState extends State<AccountingHomeScreen> {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: AccountingService.rootRef(_groupId).snapshots(),
       builder: (context, rootSnapshot) {
-        return FutureBuilder<List<int>>(
-          future: Future.wait([_entriesCountFuture, _accountsCountFuture]),
-          builder: (context, countsSnapshot) {
-            final entriesCount = countsSnapshot.data?[0] ?? 0;
-            final accountsCount = countsSnapshot.data?[1] ?? 0;
-            return Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.receipt_long_rounded,
-                    value: '$entriesCount',
-                    label: tr('قيود اليومية'),
-                    color: const Color(0xFF10B981),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.account_tree_rounded,
-                    value: '$accountsCount',
-                    label: tr('حساب في الدليل'),
-                    color: const Color(0xFF2563EB),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard(
-                    icon: Icons.verified_rounded,
-                    value: tr('متوازن'),
-                    label: tr('ميزان المراجعة'),
-                    color: const Color(0xFFF59E0B),
-                  ),
-                ),
-              ],
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: AccountingService.entriesRef(_groupId).snapshots(),
+          builder: (context, entriesSnapshot) {
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: AccountingService.accountsRef(_groupId).snapshots(),
+              builder: (context, accountsSnapshot) {
+                final entriesCount = entriesSnapshot.data?.docs.length ?? 0;
+                final accountsCount = accountsSnapshot.data?.docs.length ?? 0;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: _buildStatCard(
+                        icon: Icons.receipt_long_rounded,
+                        value: '$entriesCount',
+                        label: tr('قيود اليومية'),
+                        color: const Color(0xFF10B981),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildStatCard(
+                        icon: Icons.account_tree_rounded,
+                        value: '$accountsCount',
+                        label: tr('حساب في الدليل'),
+                        color: const Color(0xFF2563EB),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildStatCard(
+                        icon: Icons.verified_rounded,
+                        value: tr('متوازن'),
+                        label: tr('ميزان المراجعة'),
+                        color: const Color(0xFFF59E0B),
+                      ),
+                    ),
+                  ],
+                );
+              },
             );
           },
         );

@@ -25,6 +25,20 @@ rules_version = '2';
 //       معرّف المجموعة عشوائي غير قابل للتنبؤ، والمسارات المحمية
 //       تظل تتطلب وجود مستند المجموعة أولاً.
 // ============================================================
+// إصلاحات مراجعة تأكيد طلبات المتجر (ديسمبر 2026):
+//  [1] store_orders: قراءة لأصحاب الصلاحيات المالية أيضاً — شاشة فحص
+//      الاتساق تقرأ الطلبات وتعيد تنفيذها محاسبياً.
+//  [2] store_orders: تحديث حقول ERP/الحالة لصاحب صلاحية إدخال القيود
+//      (إعادة المعالجة من فحص الاتساق) — بقائمة حقول مغلقة.
+//  [3] صلاحية «المتجر الإليكتروني» صارت كاملة لغير المشرف: إدارة حقول
+//      عرض الصنف في المخزون (isInStore/storePrice/الوصف/الصور/المقاسات)،
+//      إنشاء فاتورة الطلب الرسمية (source = store_order)، إنشاء قيدها
+//      الآلي (invoiceId يبدأ بـ storeOrder_) وقراءته، وكتابة مجاميع
+//      الشهر داخل معاملة التنفيذ — كانت كلها تُرفض للموظف صاحب
+//      الصلاحية فيفشل تأكيد الطلب بـ permission-denied.
+//  [4] stores/storeDevices: صاحب صلاحية المتجر يدير إعدادات متجره
+//      وجهاز إشعاراته — ليس المشرف فقط.
+// ============================================================
 // إصلاحات المراجعة الثالثة (Servexia Evaluation Report — 20 ديسمبر 2026):
 //  [H3] القيود: لا إنشاء إلا متوازناً (totalDebit == totalCredit > 0)
 //       وبسطرين على الأقل وتاريخ نص ISO، ولا تاريخ ضمن فترة مقفلة
@@ -126,6 +140,15 @@ service cloud.firestore {
               && request.auth.uid in resource.data.members)
           || (('admins' in resource.data)
               && request.auth.uid in resource.data.admins)
+          // [إصلاح] قراءة المجموعات التي يملكها المستخدم (adminId) —
+          // استعلامات الفرع/الفروع (where adminId == uid) لم تكن قابلة
+          // للإثبات بقاعدة العضوية فكانت تُرفض وتُرجع قائمة فارغة.
+          || (('adminId' in resource.data)
+              && resource.data.adminId == request.auth.uid)
+          // [إصلاح] فروع مجموعة رئيسية يملكها المستخدم — يُكتب
+          // mainGroupAdminUid عند ربط الفرع (انظر BranchService.linkBranch)
+          || (('mainGroupAdminUid' in resource.data)
+              && resource.data.mainGroupAdminUid == request.auth.uid)
         );
       // [إصلاح H2 — تقرير المراجعة الشاملة] إنشاء المجموعات صار عبر
       // الدالة السحابية createGroup فقط: تتحقق من الاشتراك (expiredAt)
@@ -233,7 +256,19 @@ service cloud.firestore {
 
       match /items/{invoiceId} {
         allow read: if isGroupMember(gid) || isPlatformAdmin();
-        allow create: if hasPermission(gid, 'الفواتير والمشتريات') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow create: if hasPermission(gid, 'الفواتير والمشتريات')
+          || hasPermission(gid, 'إدخال القيود المحاسبية')
+          // [إصلاح] فاتورة الطلب الآلية (StoreErpService) ينشئها صاحب
+          // صلاحية المتجر أيضاً — بشرط أن تكون فاتورة الطلب الرسمية
+          // (source = store_order) لا فاتورة يدوية.
+          || (hasPermission(gid, 'المتجر الإليكتروني')
+              && ('source' in request.resource.data)
+              && request.resource.data.source == 'store_order'
+              // فاتورة الطلب الآلية مرتبطة بطلب حقيقي في نفس المتجر —
+              // لا تُقبل فاتورة متجر ملفقة بلا طلب.
+              && ('sourceOrderId' in request.resource.data)
+              && request.resource.data.sourceOrderId is string
+              && exists(/databases/$(database)/documents/store_orders/$(gid)/items/$(request.resource.data.sourceOrderId)));
         // [إصلاح M3 — تقرير المراجعة الشاملة] الفاتورة المرحّلة (لها
         // قيد auto_{invoiceId}) مقفلة مالياً من السيرفر: لا تعديل إلا
         // حقول الإلغاء الموثق (cancelInvoice) ولا حذف نهائياً — التصحيح
@@ -276,9 +311,15 @@ service cloud.firestore {
           || hasPermission(gid, 'إدخال القيود المحاسبية');
         allow update: if hasPermission(gid, 'المخازن')
           || hasPermission(gid, 'إدخال القيود المحاسبية')
+          // [إصلاح] صلاحية المتجر تدير حقول عرض الصنف في المتجر
+          // (isInStore/storePrice/الوصف/الصور/المقاسات) وخصم الكمية عند
+          // تنفيذ الطلب — كان مسموحاً بتعديل الكمية فقط، فكانت إضافة
+          // المنتجات للمتجر وتعديل أسعارها تُرفض لغير المشرف.
           || (hasPermission(gid, 'المتجر الإليكتروني')
               && request.resource.data.diff(resource.data).affectedKeys()
-                   .hasOnly(['quantity']));
+                   .hasOnly(['quantity', 'isInStore', 'storePrice',
+                             'storeDescription', 'imagesList', 'colors',
+                             'sizes']));
         allow delete: if hasPermission(gid, 'المخازن');
 
         // حركات المخزون المرتبطة بصنف — سجل تاريخي
@@ -438,7 +479,7 @@ service cloud.firestore {
       let notLocked = !('lockedUntil' in root)
         || root.lockedUntil == ''
         || (data.date > root.lockedUntil
-            && !data.date.matches('^' + root.lockedUntil));
+            && !data.date.matches('^' + root.lockedUntil + '.*'));
       return balanced && shaped && notLocked;
     }
 
@@ -524,7 +565,13 @@ service cloud.firestore {
       }
 
       match /journalEntries/{entryId} {
-        allow read: if hasPermission(gid, 'التقارير المالية') || hasPermission(gid, 'إدخال القيود المحاسبية');
+        allow read: if hasPermission(gid, 'التقارير المالية')
+          || hasPermission(gid, 'إدخال القيود المحاسبية')
+          // [إصلاح] قراءة القيد الآلي لفاتورة الطلب أثناء تنفيذ ERP
+          // (postInvoiceEntryInTransaction يقرأ auto_{invoiceId} داخل
+          // المعاملة) — لصاحب صلاحية المتجر ولمعرفات طلبات المتجر فقط.
+          || (hasPermission(gid, 'المتجر الإليكتروني')
+              && entryId.matches('^auto_storeOrder_.*'));
         // [إصلاح H3] الإنشاء يتطلب قيداً متوازناً وتاريخاً خارج الفترة
         // المقفلة — فرض خادمي لا يعتمد على التطبيق. صاحب الإقفال
         // والاستعادة يعمل على التاريخ المالي كله (استعادة نسخ قديمة
@@ -540,6 +587,18 @@ service cloud.firestore {
             ) || (
               hasPermission(gid, 'الإقفال والاستعادة')
               && validEntryCreationWithUnlock(gid)
+            ) || (
+              // [إصلاح] قيد فاتورة الطلب الآلي (StoreErpService) ينشئه
+              // صاحب صلاحية المتجر أيضاً — بشرط أن يكون قيداً آلياً
+              // لفاتورة طلب متجر (invoiceId يبدأ بـ storeOrder_) ومتوازناً
+              // بتاريخ خارج الفترة المقفلة (validEntryCreation).
+              hasPermission(gid, 'المتجر الإليكتروني')
+              && ('source' in request.resource.data)
+              && request.resource.data.source == 'auto'
+              && ('invoiceId' in request.resource.data)
+              && request.resource.data.invoiceId is string
+              && request.resource.data.invoiceId.matches('^storeOrder_.*')
+              && validEntryCreation(gid)
             );
         // تعديل محدود للوصف/المرجع فقط؛ أو إبطال موثق بقيد عكسي
         // (isVoided...) دون المساس بسطور القيد نفسها.
@@ -581,7 +640,10 @@ service cloud.firestore {
           || hasPermission(gid, 'إدخال القيود المحاسبية')
           || hasPermission(gid, 'الإقفال والاستعادة');
         allow write: if (hasPermission(gid, 'إدخال القيود المحاسبية')
-            || hasPermission(gid, 'الإقفال والاستعادة'))
+            || hasPermission(gid, 'الإقفال والاستعادة')
+            // [إصلاح] معاملة تنفيذ طلب المتجر تكتب مجاميع شهر قيد
+            // الفاتورة الآلي — لصاحب صلاحية المتجر، وبنفس فحص الشكل.
+            || hasPermission(gid, 'المتجر الإليكتروني'))
           && (docId == '_meta'
               ? request.resource.data.keys()
                    .hasOnly(['built', 'builtAt', 'sourceEntries'])
@@ -688,19 +750,23 @@ service cloud.firestore {
     // ---------------- المتجر الإلكتروني ----------------
 
     // [إصلاح P1-6 — مراجعة Servexia] توكنات أجهزة المتجر تصبح خاصة:
-    // سجل جهاز لكل متجر (deviceToken) لا يقرؤه ولا يكتبه إلا مشرف
-    // المجموعة — تقرؤه الدوال السحابية عبر Admin SDK (يتجاوز القواعد).
-    // كان التوكن حقلاً داخل stores/{gid} المكشوف للعامة للقراءة.
+    // سجل جهاز لكل متجر (deviceToken) لا يقرؤه ولا يكتبه إلا من يدير
+    // المتجر (صلاحية المتجر/المشرف) — تقرؤه الدوال السحابية عبر
+    // Admin SDK (يتجاوز القواعد). كان التوكن حقلاً داخل stores/{gid}
+    // المكشوف للعامة للقراءة.
     match /storeDevices/{gid} {
-      allow read, write: if isGroupAdmin(gid);
+      // [إصلاح] صاحب صلاحية المتجر يدير جهاز متجره (توكن الإشعار) —
+      // ليس المشرف فقط. القراءة تبقى داخل نطاق من يدير المتجر.
+      allow read, write: if hasPermission(gid, 'المتجر الإليكتروني');
     }
 
     match /stores/{gid} {
-      // إعداد المتجر: قراءة عامة للزوار (صفحة المتجر العامة)، تعديل للمشرف.
+      // إعداد المتجر: قراءة عامة للزوار (صفحة المتجر العامة)، تعديل
+      // لصاحب صلاحية المتجر.
       // [إصلاح P1-6] يُمنع تخزين توكن جهاز غير فارغ في المستند العام —
       // التوكنات مكانها storeDevices/{gid} فقط (توافق خلفي للحقل الفارغ).
       allow read: if true;
-      allow write: if isGroupAdmin(gid)
+      allow write: if hasPermission(gid, 'المتجر الإليكتروني')
         && request.resource.data.get('deviceToken', '') == '';
     }
 
@@ -712,8 +778,15 @@ service cloud.firestore {
 
     match /store_orders/{gid}/items/{orderId} {
       // الطلبات: العميل يقرأ طلباته فقط وينشئ طلباته؛ الإدارة للمصرح لهم
+      // [إصلاح] قراءة أصحاب الصلاحيات المالية أيضاً: شاشة فحص الاتساق
+      // (findUnfulfilledOrders/retryFulfillment) تقرأ الطلبات وتعيد
+      // تنفيذها محاسبياً — كانت تُرفض لمن لا يملك صلاحية المتجر فيظهر
+      // فحص الاتساق كله كخطأ permission-denied.
       allow read: if isPlatformAdmin()
         || hasPermission(gid, 'المتجر الإليكتروني')
+        || hasPermission(gid, 'إدخال القيود المحاسبية')
+        || hasPermission(gid, 'التقارير المالية')
+        || hasPermission(gid, 'الإقفال والاستعادة')
         || (signedIn() && resource.data.customerId == request.auth.uid);
       // [إصلاح P0] إنشاء نظيف فقط: الحالة الابتدائية pending، الدفع
       // منطقي، ودون تزوير حقول ERP أو المطالبة بتنفيذ مجاني.
@@ -729,6 +802,19 @@ service cloud.firestore {
       // هو فقط: من pending إلى cancelled وبحقول محددة — أو إدارة المتجر
       // تحدّث الحالة كاملة كالمعتاد.
       allow update: if hasPermission(gid, 'المتجر الإليكتروني')
+        // [إصلاح] صاحب صلاحية القيود يعيد معالجة طلب فشل تنفيذه من
+        // شاشة فحص الاتساق — بتحديث حقول ERP والحالة فقط.
+        || (hasPermission(gid, 'إدخال القيود المحاسبية')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['linkedInvoiceId', 'erpStatus', 'erpFulfilledAt'])
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'statusHistory', 'confirmedAt',
+                           'shippedAt', 'deliveredAt', 'cancelledAt',
+                           'linkedInvoiceId', 'erpFulfilledAt', 'erpStatus',
+                           'erpLastError', 'erpFailedAt', 'subtotal',
+                           'shippingFee', 'total', 'claimedSubtotal',
+                           'claimedShippingFee', 'claimedTotal',
+                           'erpPricedAt']))
         || (signedIn()
             && resource.data.customerId == request.auth.uid
             && resource.data.status == 'pending'

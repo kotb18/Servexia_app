@@ -45,6 +45,23 @@ class InventoryItemModel {
 
   factory InventoryItemModel.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
+    List<String> readStringList(dynamic value) {
+      if (value is String) {
+        final cleaned = value.trim();
+        return cleaned.isEmpty ? <String>[] : <String>[cleaned];
+      }
+      if (value is Iterable) {
+        return value
+            .whereType<String>()
+            .map((entry) => entry.trim())
+            .where((entry) => entry.isNotEmpty)
+            .toList(growable: false);
+      }
+      return <String>[];
+    }
+
+    final images = readStringList(data['imagesList']);
+
     return InventoryItemModel(
       sku: data['sku'] ?? '',
       name: data['name'] ?? '',
@@ -60,10 +77,11 @@ class InventoryItemModel {
       isInStore: data['isInStore'] ?? false,
       storePrice: data['storePrice']?.toDouble(),
       storeDescription: data['storeDescription'],
-      imagesList: List<String>.from(data['imagesList'] ?? []),
+      // Older app versions may store a single image as a string, not a list.
+      imagesList: images.isNotEmpty ? images : readStringList(data['imageUrl']),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      colors: List<String>.from(data['colors'] ?? []),
-      sizes: List<String>.from(data['sizes'] ?? []),
+      colors: readStringList(data['colors']),
+      sizes: readStringList(data['sizes']),
     );
   }
 

@@ -51,13 +51,18 @@ class BranchService {
   }
 
   /// فروع مجموعة رئيسية معينة (المجموعات التي mainGroupId لها = الرئيسية)
+  /// [adminUid] يقيّد النتيجة بفروع المجموعات الرئيسية التي يملكها
+  /// المستخدم — حتى يكون الاستعلام قابلاً للإثبات بقواعد Firestore.
   static Future<List<Map<String, dynamic>>> getBranchesOf(
-      String mainGroupId) async {
+      String mainGroupId, {String? adminUid}) async {
     try {
-      final snapshot = await FirebaseFirestore.instance
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance
           .collection('groups')
-          .where('mainGroupId', isEqualTo: mainGroupId)
-          .get();
+          .where('mainGroupId', isEqualTo: mainGroupId);
+      if (adminUid != null && adminUid.isNotEmpty) {
+        query = query.where('mainGroupAdminUid', isEqualTo: adminUid);
+      }
+      final snapshot = await query.get();
       final branches = snapshot.docs
           .map((d) => {
                 'id': d.id,
@@ -120,6 +125,9 @@ class BranchService {
     final branchChildren = await FirebaseFirestore.instance
         .collection('groups')
         .where('mainGroupId', isEqualTo: branchId)
+        // [إصلاح] قيّد الاستعلام بمسؤول الفرع حتى يكون قابلاً للإثبات
+        // بقواعد القراءة (كان يُرفض بـ permission-denied فيفشل الربط).
+        .where('mainGroupAdminUid', isEqualTo: uid)
         .limit(1)
         .get();
     if (branchChildren.docs.isNotEmpty) {
@@ -136,6 +144,10 @@ class BranchService {
         .update({
       'mainGroupId': mainGroupId,
       'mainGroupName': (mainData['name'] ?? '').toString(),
+      // [إصلاح] يُسجَّل مسؤول المجموعة الرئيسية على الفرع حتى يستطيع
+      // قراءة فروعه بقاعدة القراءة (mainGroupAdminUid == uid) — دونها
+      // كان استعلام الفروع يُرفض بـ permission-denied ويعود فارغاً.
+      'mainGroupAdminUid': uid,
       'linkedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -155,6 +167,7 @@ class BranchService {
         .update({
       'mainGroupId': '',
       'mainGroupName': '',
+      'mainGroupAdminUid': '',
       'linkedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -185,7 +198,7 @@ class BranchService {
           mainGroupName.isNotEmpty ? mainGroupName : 'المجموعة الرئيسية';
     }
 
-    final branches = await getBranchesOf(effectiveMainId);
+    final branches = await getBranchesOf(effectiveMainId, adminUid: uid);
     final branchSummaries = branches
         .map((b) => BranchLite(
               groupId: b['id'].toString(),

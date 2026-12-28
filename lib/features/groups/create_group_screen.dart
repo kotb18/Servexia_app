@@ -340,7 +340,11 @@ class _CreategroupState extends State<Creategroup> {
       }
       final docs = await FirebaseFirestore.instance
           .collection('groups')
-          .where('members.0', isEqualTo: uid)
+          // [إصلاح] كان الفلتر members.0 == uid غير قابل للإثبات بقواعد
+          // القراءة (العضوية عبر arrayContains) فكان الاستعلام يُرفض
+          // بـ permission-denied. الآن يُعدّ المجموعات التي يملكها
+          // المستخدم — وهو نفس منطق الحد الخادمي (adminId == uid).
+          .where('adminId', isEqualTo: uid)
           .get();
 
       final groups = docs.docs;

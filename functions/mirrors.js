@@ -22,6 +22,11 @@ function publicProductFrom(item) {
   for (const k of PUBLIC_FIELDS) {
     if (item[k] !== undefined) out[k] = item[k];
   }
+  // Older inventory records used imageUrl instead of imagesList.
+  const hasImages = out.imagesList && out.imagesList.length > 0;
+  if (!hasImages && item.imageUrl) {
+    out.imagesList = Array.isArray(item.imageUrl) ? item.imageUrl : [item.imageUrl];
+  }
   return out;
 }
 

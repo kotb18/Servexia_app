@@ -195,7 +195,7 @@ class _MovementHistoryScreenState extends State<MovementHistoryScreen> {
         key: ValueKey(_selectedType ?? 'all'),
         query: widget.service.movementsQuery(typeFilter: _selectedType),
 
-        limit: 15, // ✅ [تحسين تكلفة Firestore] دفعة مناسبة للسجلات الزمنية
+        limit: 2, // ✅ دفعة مناسبة للسجلات الزمنية
 
         viewType: ViewType.list,
         isLive: true, // ✅ التحديثات الفورية (إضافة/حذف حركة)

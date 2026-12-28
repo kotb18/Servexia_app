@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:maintenance/core/localization/locale_controller.dart';
-import 'package:maintenance/core/services/assets_meta_cache.dart';
 import 'package:maintenance/core/utils/app_logger.dart';
 
 List assetIds = [];
@@ -892,15 +891,19 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   }
 
   Widget _siteDropdown() {
-    // [تحسين تكلفة Firestore] الكاش المشترك بدلاً من استريم كامل
-    // لكل قائمة منسدلة — نفس الخيارات بدون قراءات إضافية.
-    return ListenableBuilder(
-      listenable: AssetsMetaCache.of(widget.groupId),
-      builder: (context, _) {
-        final cache = AssetsMetaCache.of(widget.groupId);
-        if (!cache.isReady) return const LinearProgressIndicator();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('assets')
+          .doc(widget.groupId)
+          .collection('items')
+          .snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const LinearProgressIndicator();
 
-        final sites = cache.sites();
+        final sites = snap.data!.docs
+            .map((e) => e['site'] as String)
+            .toSet()
+            .toList();
 
         return _customDropdown(
           hint: tr('اختر الموقع'),
@@ -921,14 +924,20 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   }
 
   Widget _locationDropdown() {
-    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
-    return ListenableBuilder(
-      listenable: AssetsMetaCache.of(widget.groupId),
-      builder: (context, _) {
-        final cache = AssetsMetaCache.of(widget.groupId);
-        if (!cache.isReady) return const SizedBox();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('assets')
+          .doc(widget.groupId)
+          .collection('items')
+          .where('site', isEqualTo: selectedSite)
+          .snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox();
 
-        final locations = cache.locationsOf(selectedSite);
+        final locations = snap.data!.docs
+            .map((e) => e['location'] as String)
+            .toSet()
+            .toList();
 
         return _customDropdown(
           hint: tr('اختر المكان'),
@@ -948,14 +957,21 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   }
 
   Widget _assetNameDropdown() {
-    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
-    return ListenableBuilder(
-      listenable: AssetsMetaCache.of(widget.groupId),
-      builder: (context, _) {
-        final cache = AssetsMetaCache.of(widget.groupId);
-        if (!cache.isReady) return const SizedBox();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('assets')
+          .doc(widget.groupId)
+          .collection('items')
+          .where('site', isEqualTo: selectedSite)
+          .where('location', isEqualTo: selectedLocation)
+          .snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox();
 
-        final names = cache.assetNamesOf(selectedSite, selectedLocation);
+        final names = snap.data!.docs
+            .map((e) => e['name'] as String)
+            .toSet()
+            .toList();
 
         return _customDropdown(
           hint: tr('اختر اسم المعدة'),
@@ -974,18 +990,19 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   }
 
   Widget _buildAssetNumberDropdown() {
-    // [تحسين تكلفة Firestore] مشتق من الكاش المشترك.
-    return ListenableBuilder(
-      listenable: AssetsMetaCache.of(widget.groupId),
-      builder: (context, _) {
-        final cache = AssetsMetaCache.of(widget.groupId);
-        if (!cache.isReady) return const SizedBox();
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('assets')
+          .doc(widget.groupId)
+          .collection('items')
+          .where('site', isEqualTo: selectedSite)
+          .where('location', isEqualTo: selectedLocation)
+          .where('name', isEqualTo: selectedAssetName)
+          .snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox();
 
-        final docs = cache.assetsOf(
-          selectedSite,
-          location: selectedLocation,
-          name: selectedAssetName,
-        );
+        final docs = snap.data!.docs;
 
         return DropdownButtonFormField<String>(
           decoration: _dropdownDecoration(tr('اختر رقم المعدة')),

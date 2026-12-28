@@ -827,10 +827,7 @@ class _StoreSetupScreenState extends State<StoreSetupScreen> {
     ];
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('stores')
-          .limit(200)
-          .snapshots(),
+      stream: FirebaseFirestore.instance.collection('stores').snapshots(),
       builder: (context, snapshot) {
         final activities = <String>{...defaultActivities};
         if (snapshot.hasData) {

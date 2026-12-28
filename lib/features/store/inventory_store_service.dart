@@ -59,9 +59,11 @@ class InventoryStoreService {
     String groupId, {
     String? searchQuery,
   }) {
+    // Keep selected products visible even when stock reaches zero; product
+    // cards can communicate that the item is currently out of stock.
     Query<Map<String, dynamic>> query = _publicCollection(
       groupId,
-    ).where('isInStore', isEqualTo: true).where('quantity', isGreaterThan: 0.0);
+    ).where('isInStore', isEqualTo: true);
 
     if (searchQuery != null && searchQuery.isNotEmpty) {
       query = query.where(

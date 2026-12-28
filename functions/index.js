@@ -1688,6 +1688,17 @@ exports.reconcileMonthTotals = onDocumentWritten(
       const after =
       event.data && event.data.after ? event.data.after.data() : null;
 
+      // [إصلاح تكرار المجاميع — ديسمبر 2026]
+      // العميل يكتب دلتا المجاميع داخل معاملة القيد نفسها
+      // (MonthlyTotalsService.applyLinesInTransaction) عند كل إنشاء أو
+      // تعديل قيد. كان هذا المشغّل يطبّق الدلتا نفسها مرة أخرى بعد
+      // الالتزام فتُحسب كل قيد مرتين في مجاميع الشهر (ويتضاعف الرصيد).
+      // الآن يقتصر دوره على الحذف الخادمي فقط (عزل قيد غير متوازن في
+      // validateJournalEntry أو تنظيف إداري) لأنه المسار الوحيد الذي لا
+      // يمر بمعاملة العميل ولا يخصم العميل أثره بنفسه.
+      if (after) return;
+      if (!before) return;
+
       const ymOf = (d) => {
         if (!d) return null;
         const s =

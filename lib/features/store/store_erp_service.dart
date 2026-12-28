@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:maintenance/features/store/store_order_model.dart';
 import 'package:maintenance/features/accounts/accounting_service.dart';
 import 'package:maintenance/features/accounts/audit_service.dart';
@@ -121,6 +122,34 @@ class StoreErpService {
     );
   }
 
+  /// [إصلاح تأكيد الطلب] الحالة المستهدفة من تحديث الحالة المطلوب
+  /// (إن وُجد) — تُستخدم لفحص استحقاق ERP **قبل** كتابة الحالة الجديدة.
+  static OrderStatus? _targetStatus(Map<String, dynamic>? statusUpdate) {
+    final raw = statusUpdate?['status'];
+    if (raw is! String) return null;
+    for (final status in OrderStatus.values) {
+      if (status.name == raw) return status;
+    }
+    return null;
+  }
+
+  /// [إصلاح تأكيد الطلب] هل يحتاج الطلب تنفيذ ERP الآن؟
+  ///  - الملغي: لا.
+  ///  - فشل تنفيذه سابقاً أو تعطل لنظام المحاسبي غير المفعّل: نعم
+  ///    (إعادة معالجة من شاشة فحص الاتساق).
+  ///  - الحالة المستهدفة (إن وُجدت) تستوجب التنفيذ: نعم — وهذا هو
+  ///    مسار تأكيد الطلب (pending ← confirmed) الذي كان يفشل بصمت.
+  ///  - وإلا: حسب الحالة المخزنة (مدفوع/مؤكد/مسلّم).
+  static bool needsErp(StoreOrderModel order, OrderStatus? target) {
+    if (order.isCancelled) return false;
+    if (order.erpStatus == StoreErpStatus.failed ||
+        order.erpStatus == StoreErpStatus.pendingAccounting) {
+      return true;
+    }
+    if (target != null) return wouldFulfill(order, target);
+    return shouldFulfill(order);
+  }
+
   /// تنفيذ تكامل ERP لطلب متجر: خصم مخزون + فاتورة + قيد + تحديث
   /// الحالة — **كله معاملة ذرية واحدة**.
   ///
@@ -136,14 +165,38 @@ class StoreErpService {
     required StoreOrderModel order,
     Map<String, dynamic>? statusUpdate,
   }) async {
-    // (0) هل يحتاج الطلب تنفيذاً أصلاً؟ (أو إعادة تنفيذ لفاشل)
-    final needsErp =
-        shouldFulfill(order) || order.erpStatus == StoreErpStatus.failed;
-    if (!needsErp) return null;
+    final orderRef = _firestore
+        .collection('store_orders')
+        .doc(groupId)
+        .collection('items')
+        .doc(order.id);
+
+    // (0) هل يحتاج الطلب تنفيذاً أصلاً؟ (أو إعادة تنفيذ لفاشل/معطّل)
+    // [إصلاح تأكيد الطلب] كان الفحص يعتمد على الحالة **المخزنة** فقط،
+    // فكان تأكيد طلب pending (الدفع عند الاستلام) لا يستوفي شرط
+    // التنفيذ وتعود الدالة null دون تحديث الحالة — فيبقى الطلب معلقاً
+    // رغم رسالة «تم تحديث الحالة بنجاح». الآن تُفحص أيضاً الحالة
+    // المستهدفة من statusUpdate.
+    final targetStatus = _targetStatus(statusUpdate);
+    if (!needsErp(order, targetStatus)) {
+      // [إصلاح] لا تُحيي حالة طلب أُلغِي
+      if (order.isCancelled && targetStatus != OrderStatus.cancelled) {
+        throw StateError(tr('لا يمكن تنفيذ الطلب: تم إلغاؤه.'));
+      }
+      // لا تنفيذ محاسبياً مطلوباً — طبّق تحديث الحالة فقط (إن وُجد)
+      if (statusUpdate != null && statusUpdate.isNotEmpty) {
+        await orderRef.update(statusUpdate);
+      }
+      return null;
+    }
 
     // (1) هل نُفذ من قبل؟ (idempotency + فحص سريع قبل المعاملة)
     if ((order.linkedInvoiceId ?? '').isNotEmpty ||
         order.erpFulfilledAt != null) {
+      // منفذ مسبقاً: لا تكرار للتنفيذ — تحديث الحالة فقط
+      if (statusUpdate != null && statusUpdate.isNotEmpty) {
+        await orderRef.update(statusUpdate);
+      }
       return (order.linkedInvoiceId ?? '').isNotEmpty
           ? order.linkedInvoiceId
           : null;
@@ -153,23 +206,23 @@ class StoreErpService {
         await AccountingService.isInitializedSafe(groupId);
     if (!accountingActive) {
       // النظام المحاسبي غير مفعّل: [إصلاح P1] حالة صريحة مرئية في
-      // شاشة فحص الاتساق بدل ضياع الطلب بصمت.
-      await _firestore
-          .collection('store_orders')
-          .doc(groupId)
-          .collection('items')
-          .doc(order.id)
-          .set({
-        'erpStatus': StoreErpStatus.pendingAccounting,
-      }, SetOptions(merge: true));
+      // شاشة فحص الاتساق بدل ضياع الطلب بصمت — ويُطبَّق تحديث الحالة
+      // المطلوب مع الوسم في معاملة واحدة حتى لا يعلق الطلب بلا حركة
+      // بعد أن ضغط التاجر «تأكيد الطلب».
+      await _firestore.runTransaction((tx) async {
+        final snap = await tx.get(orderRef);
+        if (!snap.exists) return;
+        final fresh = StoreOrderModel.fromFirestore(snap);
+        if (fresh.isCancelled) return;
+        tx.set(orderRef, {
+          ...?statusUpdate,
+          'erpStatus': StoreErpStatus.pendingAccounting,
+          'erpLastError': '',
+        }, SetOptions(merge: true));
+      });
       return null;
     }
 
-    final orderRef = _firestore
-        .collection('store_orders')
-        .doc(groupId)
-        .collection('items')
-        .doc(order.id);
     final invoiceId = 'storeOrder_${order.id}';
     final invoiceDocRef = _firestore
         .collection('invoices')
@@ -183,8 +236,12 @@ class StoreErpService {
       final orderSnap = await transaction.get(orderRef);
       if (!orderSnap.exists) return;
       final fresh = StoreOrderModel.fromFirestore(orderSnap);
-      final freshNeedsErp = shouldFulfill(fresh) ||
-          fresh.erpStatus == StoreErpStatus.failed;
+      // [إصلاح] لا تُحيي حالة طلب أُلغِي أثناء التنفيذ
+      final freshTarget = _targetStatus(statusUpdate);
+      if (fresh.isCancelled && freshTarget != OrderStatus.cancelled) {
+        throw StateError(tr('لا يمكن تنفيذ الطلب: تم إلغاؤه.'));
+      }
+      final freshNeedsErp = needsErp(fresh, freshTarget);
       if (!freshNeedsErp) {
         // لا تنفيذ مطلوباً الآن — طبّق تحديث الحالة فقط (إن وجد)
         if (statusUpdate != null) {
@@ -384,7 +441,9 @@ class StoreErpService {
       );
     });
 
-    return createdInvoiceId ?? invoiceId;
+    // [إصلاح] لا يُعاد معرّف فاتورة لم تُنشأ فعلاً — كان يعيد invoiceId
+    // حتى في مسار «تحديث الحالة فقط» فتظهر رسالة تنفيذ محاسبي غير صحيحة.
+    return createdInvoiceId;
   }
 
   /// [إصلاح P1 — التقرير 5.1.5] وسم الطلب بفشل تنفيذ ERP صراحة:
@@ -435,7 +494,29 @@ class StoreErpService {
     if ((model.linkedInvoiceId ?? '').isNotEmpty) {
       return model.linkedInvoiceId; // منفذ مسبقاً
     }
-    return fulfillOrder(groupId: groupId, order: model);
+    // [إصلاح] الطلب المعلق الذي فشل تنفيذه سابقاً (أو كان النظام
+    // المحاسبي معطلاً) يُؤكد تلقائياً عند إعادة المعالجة — فالتنفيذ
+    // المحاسبي (خصم مخزون + فاتورة) لا يصح على طلب غير مؤكد.
+    Map<String, dynamic>? statusUpdate;
+    if (model.status == OrderStatus.pending) {
+      statusUpdate = {
+        'status': OrderStatus.confirmed.name,
+        'statusHistory': FieldValue.arrayUnion([
+          OrderStatusUpdate(
+            status: OrderStatus.confirmed,
+            note: tr('تأكيد تلقائي عند إعادة التنفيذ المحاسبي'),
+            timestamp: DateTime.now(),
+            updatedBy: FirebaseAuth.instance.currentUser?.uid,
+          ).toMap(),
+        ]),
+        'confirmedAt': FieldValue.serverTimestamp(),
+      };
+    }
+    return fulfillOrder(
+      groupId: groupId,
+      order: model,
+      statusUpdate: statusUpdate,
+    );
   }
 
   /// بناء بيانات فاتورة البيع من طلب المتجر (بنفس بنية فواتير
@@ -499,6 +580,7 @@ class StoreErpService {
     final result = <Map<String, dynamic>>[];
     for (final doc in snap.docs) {
       final order = StoreOrderModel.fromFirestore(doc);
+      if (order.isCancelled) continue; // الملغي لا يُنفذ ولا يُعاد
       final failed = order.erpStatus == StoreErpStatus.failed ||
           order.erpStatus == StoreErpStatus.pendingAccounting;
       if (!shouldFulfill(order) && !failed) continue;

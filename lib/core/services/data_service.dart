@@ -1,4 +1,3 @@
-import 'package:maintenance/core/localization/locale_controller.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:maintenance/features/accounts/accounting_models.dart';
@@ -617,59 +616,45 @@ class InvoiceService {
   /// الحصول على إحصائيات الفواتير
   Future<InvoiceStatistics> getStatistics(String groupId) async {
     try {
-      // ─── [تحسين تكلفة Firestore] ───
-      // كانت هذه الدالة تقرأ كل فواتير المجموعة كاملة لحساب الإحصائيات.
-      // الآن تُحسب الإجماليات والعدّادات عبر استعلامات التجميع
-      // count()/sum() التي تُنفَّذ على السيرفر وتُنقل النتيجة فقط —
-      // نفس الأرقام تماماً بدون نقل أي مستند فاتورة كامل.
-      final items = _firestore
+      final snapshot = await _firestore
           .collection('invoices')
           .doc(groupId)
-          .collection('items');
-
-      final totalInvoices = (await items.count().get()).count ?? 0;
-
-      final salesAgg = await items
-          .where('type', isEqualTo: 'بيع')
-          .aggregate(count(), sum('summary.total'))
+          .collection('items')
           .get();
-      final salesCount = salesAgg.count ?? 0;
-      final totalSales = salesAgg.getSum('summary.total') ?? 0.0;
 
-      final purchasesAgg = await items
-          .where('type', isEqualTo: 'شراء')
-          .aggregate(count(), sum('summary.total'))
-          .get();
-      final purchasesCount = purchasesAgg.count ?? 0;
-      final totalPurchases = purchasesAgg.getSum('summary.total') ?? 0.0;
+      final invoices = snapshot.docs
+          .map((doc) => Invoice.fromFirestore(doc))
+          .toList();
 
-      // ─── إحصائيات الأقساط ───
-      // تفاصيل الأقساط (قيمة/مدفوع/متأخر) مخزّنة داخل مستند الفاتورة
-      // (payment1..N) فلا يمكن تجميعها في السيرفر؛ لذلك تُقرأ الفواتير
-      // ذات الأقساط فقط — الفلترة عبر payment1.number مطابقة تماماً
-      // لشرط invoice.hasInstallments،
-      // والحساب المحلي كما كان تماماً.
+      double totalSales = 0;
+      double totalPurchases = 0;
+      int salesCount = 0;
+      int purchasesCount = 0;
       double totalInstallments = 0;
       int invoicesWithInstallments = 0;
       int paidInstallmentsCount = 0;
       int overdueInstallmentsCount = 0;
 
-      // بدون orderBy حتى لا تُستبعد فواتير ينقصها createdAt.
-      final installmentsSnap = await items
-          .where('payment1.number', isGreaterThanOrEqualTo: 0)
-          .get();
-      for (final doc in installmentsSnap.docs) {
-        final invoice = Invoice.fromFirestore(doc);
-        if (!invoice.hasInstallments) continue;
-        invoicesWithInstallments++;
-        totalInstallments += invoice.installments.fold(
-          0.0,
-          (sum, inst) => sum + inst.value,
-        );
-        paidInstallmentsCount += invoice.installments
-            .where((inst) => inst.isPaid)
-            .length;
-        overdueInstallmentsCount += invoice.overdueInstallmentsCount;
+      for (final invoice in invoices) {
+        if (invoice.isSale) {
+          totalSales += invoice.summary.total;
+          salesCount++;
+        } else if (invoice.isPurchase) {
+          totalPurchases += invoice.summary.total;
+          purchasesCount++;
+        }
+
+        if (invoice.hasInstallments) {
+          invoicesWithInstallments++;
+          totalInstallments += invoice.installments.fold(
+            0.0,
+            (sum, inst) => sum + inst.value,
+          );
+          paidInstallmentsCount += invoice.installments
+              .where((inst) => inst.isPaid)
+              .length;
+          overdueInstallmentsCount += invoice.overdueInstallmentsCount;
+        }
       }
 
       return InvoiceStatistics(
@@ -677,7 +662,7 @@ class InvoiceService {
         totalPurchases: totalPurchases,
         salesCount: salesCount,
         purchasesCount: purchasesCount,
-        totalInvoices: totalInvoices,
+        totalInvoices: invoices.length,
         averageSaleAmount: salesCount > 0 ? totalSales / salesCount : 0,
         averagePurchaseAmount: purchasesCount > 0
             ? totalPurchases / purchasesCount
@@ -694,36 +679,22 @@ class InvoiceService {
   }
 
   /// البحث عن فواتير بناءً على الفلتر
-  ///
-  /// فلاتر المساواة تُطبَّق في السيرفر لتقليل القراءات، وباقي الفلاتر
-  /// محلية. بدون orderBy أو حدود: نفس المستندات ونفس الترتيب الأصلي.
   Future<List<Invoice>> searchInvoices(
     String groupId,
     InvoiceFilter filter,
   ) async {
     try {
-      Query<Map<String, dynamic>> query = _firestore
+      final snapshot = await _firestore
           .collection('invoices')
           .doc(groupId)
-          .collection('items');
-      if (filter.type != null && filter.type!.isNotEmpty) {
-        query = query.where('type', isEqualTo: filter.type);
-      }
-      // «كاش» هي القيمة الافتراضية للمستندات القديمة التي ينقصها الحقل،
-      // فلا تُفلتر في السيرفر حتى لا تُستبعد.
-      if (filter.paymentMethod != null &&
-          filter.paymentMethod!.isNotEmpty &&
-          filter.paymentMethod != tr('كاش')) {
-        query = query.where('paymentMethod', isEqualTo: filter.paymentMethod);
-      }
+          .collection('items')
+          .get();
 
-      final snapshot = await query.get();
-      final results = snapshot.docs
+      final invoices = snapshot.docs
           .map((doc) => Invoice.fromFirestore(doc))
-          .where(filter.matches)
           .toList();
 
-      return results;
+      return invoices.where((invoice) => filter.matches(invoice)).toList();
     } catch (e) {
       AppLog.d('خطأ في البحث عن الفواتير: $e');
       return [];

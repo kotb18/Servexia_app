@@ -1,5 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_pagination/firebase_pagination.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
@@ -49,6 +49,24 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
   bool _isLoadingStore = true;
   String _searchQuery = '';
   bool _isSearchFocused = false;
+
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _productsStream;
+  String? _productsStreamKey;
+
+  /// لا ننشئ اشتراكًا جديدًا إلا عند تغير المتجر أو البحث.
+  Stream<QuerySnapshot<Map<String, dynamic>>> _products() {
+    final key = '${widget.groupId}|$_searchQuery';
+    if (_productsStreamKey != key) {
+      _productsStreamKey = key;
+      _productsStream = _service
+          .getStoreItemsQuery(
+            widget.groupId,
+            searchQuery: _searchQuery.isEmpty ? null : _searchQuery,
+          )
+          .snapshots();
+    }
+    return _productsStream!;
+  }
 
   @override
   void initState() {
@@ -695,50 +713,44 @@ class _StoreHomeScreenState extends State<StoreHomeScreen> {
         return SliverToBoxAdapter(
           child: PageContainer(
             maxWidth: Breakpoints.contentMaxWidth,
-            child: FirestorePagination(
-            // 🔑 مفتاح لإعادة البناء عند تغير البحث
-            key: ValueKey(_searchQuery),
-
-            query: _service.getStoreItemsQuery(
-              widget.groupId,
-              searchQuery: _searchQuery.isEmpty ? null : _searchQuery,
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              key: ValueKey(_searchQuery),
+              stream: _products(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  debugPrint('🔴 Store products error: ${snapshot.error}');
+                  return Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Center(child: Text('${snapshot.error}')),
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: CircularProgressIndicator(),
+                    ),
+                  );
+                }
+                final docs = snapshot.data!.docs;
+                if (docs.isEmpty) return _buildEmptyState();
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    childAspectRatio: 0.60,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                  ),
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) => _buildProductCard(
+                    InventoryItemModel.fromFirestore(docs[index]),
+                  ),
+                );
+              },
             ),
-
-            limit: 20,
-            viewType: ViewType.grid,
-            isLive: true,
-            padding: const EdgeInsets.all(16),
-
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              childAspectRatio: 0.60,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 14,
-            ),
-
-            initialLoader: const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: CircularProgressIndicator(),
-              ),
-            ),
-
-            bottomLoader: const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-
-            onEmpty: _buildEmptyState(),
-
-            itemBuilder: (context, docs, index) {
-              final doc = docs[index];
-              final item = InventoryItemModel.fromFirestore(doc);
-              return _buildProductCard(item);
-            },
-          ),
           ),
         );
       },

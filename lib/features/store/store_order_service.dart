@@ -96,20 +96,6 @@ class StoreOrderService {
     return query;
   }
 
-  // جلب طلبات العميل — استعلام الصفحات المستخدم مع FirestorePagination
-  // [تحسين تكلفة Firestore] بدلاً من استريم يقرأ كل طلبات العميل
-  // دفعة واحدة، تُعرض على صفحات مع تمرير لا نهائي وتحديث حي.
-  Query<Map<String, dynamic>> getCustomerOrdersQuery(
-    String groupId,
-    String customerId,
-  ) {
-    return _orders
-        .doc(groupId)
-        .collection('items')
-        .where('customerId', isEqualTo: customerId)
-        .orderBy('createdAt', descending: true);
-  }
-
   // جلب طلبات العميل
   Stream<List<StoreOrderModel>> getCustomerOrders(
     String groupId,
@@ -163,11 +149,17 @@ class StoreOrderService {
 
     if (order == null) return;
 
+    // [إصلاح] لا تُحيي حالة طلب أُلغِي (كان التحديث المباشر يسمح بذلك
+    // لو كان الطلب مُلغى في نسخة القائمة).
+    if (order.isCancelled && newStatus != OrderStatus.cancelled) {
+      throw StateError(tr('لا يمكن تحديث الطلب: تم إلغاؤه.'));
+    }
+
     final statusUpdate = OrderStatusUpdate(
       status: newStatus,
       note: note,
       timestamp: DateTime.now(),
-      updatedBy: updatedBy,
+      updatedBy: updatedBy ?? FirebaseAuth.instance.currentUser?.uid,
     );
 
     final updates = <String, dynamic>{
@@ -212,6 +204,16 @@ class StoreOrderService {
         order: order,
         statusUpdate: updates,
       );
+      // [إصلاح] تحقق دفاعي: لا تُظهر رسالة نجاح والحالة لم تتغير فعلاً
+      // (كان هذا هو سبب بقاء الطلب «قيد الانتظار» بعد التأكيد).
+      final after = await getOrderById(storeId, orderId);
+      if (after != null && after.status != newStatus) {
+        throw StateError(
+          after.isCancelled
+              ? tr('لا يمكن تحديث الطلب: تم إلغاؤه.')
+              : tr('لم يكتمل تحديث حالة الطلب — حاول مرة أخرى.'),
+        );
+      }
     } catch (e) {
       // الفشل: الحالة لم تتغير، والطلب موسم صراحة بفشل التنفيذ
       // (erpStatus = failed) مع آخر خطأ — يُعالج من شاشة فحص الاتساق.
